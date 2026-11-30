@@ -195,6 +195,8 @@ h1{margin:0;font-family:var(--f-display);font-weight:800;font-stretch:112.5%;fon
 .due-prod .ico svg{width:15px;height:15px}
 .duerow .due-prod{grid-column:1/-1}
 .quad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}
+.trio label{font-size:13.5px;line-height:1.2}
 .quad label{font-size:13.5px}
 .warn-txt{color:var(--warn);font-weight:700}
 .repbox{border-left-color:var(--leaf)}
@@ -759,11 +761,11 @@ function textoAval(st) {
    Vagens por planta = total de vagens ÷ plantas avaliadas; com as vagens por nº de grãos,
    grãos por vagem = grãos contados ÷ vagens contadas e grãos por planta = vagens por planta × grãos por vagem. */
 var GRAOS = [1, 2, 3, 4];
-var PCAMPOS = ['plantas', 'vagens', 'g1', 'g2', 'g3', 'g4'];
+var PCAMPOS = ['plantas', 'vagens', 'galhos', 'g1', 'g2', 'g3', 'g4'];
 function numOuNull(v) { return (typeof v === 'number' && isFinite(v) && v >= 0) ? v : null; }
 function prodResumo(lado) {
   lado = lado || {};
-  var pl = numOuNull(lado.plantas), tot = numOuNull(lado.vagens);
+  var pl = numOuNull(lado.plantas), tot = numOuNull(lado.vagens), gal = numOuNull(lado.galhos);
   var dist = GRAOS.map(function (g) { return numOuNull(lado['g' + g]); });
   var temDist = dist.some(function (x) { return x != null; });
   var soma = 0, graos = 0;
@@ -774,6 +776,8 @@ function prodResumo(lado) {
     dist: temDist ? dist.map(function (x) { return x || 0; }) : null, somaDist: temDist ? soma : null
   };
   r.vpp = (pl > 0 && vagens != null) ? vagens / pl : null;
+  r.galhos = gal;
+  r.gapl = (pl > 0 && gal != null) ? gal / pl : null;
   r.gpv = (temDist && soma > 0) ? graos / soma : null;
   r.gpp = (r.vpp != null && r.gpv != null) ? r.vpp * r.gpv : null;
   r.difere = !!(temDist && tot != null && soma !== tot);
@@ -1065,7 +1069,7 @@ async function buildReportPdf(L, info, opts) {
     if (prod) {
       PA = prodResumo(prod.padrao); PB = prodResumo(prod.teste);
       var mk = function (r, k) { return r[k] != null ? { media: r[k], n: r.plantas || 0 } : null; };
-      [['vpp', 'Vagens por planta', 'vagens', 1], ['gpv', 'Grãos por vagem', 'grãos', 2], ['gpp', 'Grãos por planta', 'grãos', 1]].forEach(function (d) {
+      [['vpp', 'Vagens por planta', 'vagens', 1], ['gapl', 'Galhos por planta', 'galhos', 1], ['gpv', 'Grãos por vagem', 'grãos', 2], ['gpp', 'Grãos por planta', 'grãos', 1]].forEach(function (d) {
         if (PA[d[0]] != null || PB[d[0]] != null) itens.push({ nome: d[1], un: d[2], dec: d[3], A: mk(PA, d[0]), B: mk(PB, d[0]) });
       });
     }
@@ -1144,19 +1148,19 @@ async function buildReportPdf(L, info, opts) {
     }
 
     /* estimativa de produtividade: contagem de vagens e distribuição por nº de grãos */
-    if (prod && [PA, PB].some(function (r) { return r.plantas != null || r.vagens != null; })) {
+    if (prod && [PA, PB].some(function (r) { return r.plantas != null || r.vagens != null || r.galhos != null; })) {
       var tTeste = info.teste || 'Teste';
-      var lados = [['Padrão fazenda', PA], [tTeste, PB]].filter(function (l) { return l[1].plantas != null || l[1].vagens != null; });
+      var lados = [['Padrão fazenda', PA], [tTeste, PB]].filter(function (l) { return l[1].plantas != null || l[1].vagens != null || l[1].galhos != null; });
       var temDistAlgum = lados.some(function (l) { return l[1].dist; });
-      label('Estimativa de produtividade · contagem de vagens', 14, 40 + 22 * (lados.length + 1));
+      label('Estimativa de produtividade · contagens', 14, 40 + 22 * (lados.length + 1));
       var difere = false;
       var cel = function (v) { return v == null ? '—' : fmtNum(v); };
-      table([{ t: 'Tratamento', w: 121 }, { t: 'Plantas', w: 66 }, { t: 'Total vagens', w: 84 },
-        { t: '1 grão', w: 60 }, { t: '2 grãos', w: 60 }, { t: '3 grãos', w: 60 }, { t: '4 grãos', w: 60 }],
+      table([{ t: 'Tratamento', w: 111 }, { t: 'Plantas', w: 58 }, { t: 'Total vagens', w: 78 }, { t: 'Total galhos', w: 72 },
+        { t: '1 grão', w: 48 }, { t: '2 grãos', w: 48 }, { t: '3 grãos', w: 48 }, { t: '4 grãos', w: 48 }],
         lados.map(function (l) {
           var r = l[1];
           if (r.difere) difere = true;
-          return [l[0], cel(r.plantas), r.vagensTotal != null ? fmtNum(r.vagensTotal) + (r.difere ? '*' : '') : (r.vagens != null ? fmtNum(r.vagens) + ' (soma)' : '—')]
+          return [l[0], cel(r.plantas), r.vagensTotal != null ? fmtNum(r.vagensTotal) + (r.difere ? '*' : '') : (r.vagens != null ? fmtNum(r.vagens) + ' (soma)' : '—'), cel(r.galhos)]
             .concat(GRAOS.map(function (g, i) { return r.dist ? fmtNum(r.dist[i]) : '—'; }));
         }));
       if (difere) { draw('* A soma das vagens por número de grãos é diferente do total informado; grãos por vagem usa as vagens contadas por grão.', M, y - 12, 7.5, F, C.ink2); y -= 16; }
@@ -1889,7 +1893,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       prodOut[lado] = h('p', { class: 'bio-res prod-res' });
       prodWarn[lado] = h('p', { class: 'hint warn-txt', hidden: true });
       return h('div', { class: 'bio-var' }, ttl,
-        h('div', { class: 'pair' }, prodInput(lado, 'plantas', 'Plantas avaliadas'), prodInput(lado, 'vagens', 'Total de vagens')),
+        h('div', { class: 'trio' }, prodInput(lado, 'plantas', 'Plantas avaliadas'), prodInput(lado, 'vagens', 'Total de vagens'), prodInput(lado, 'galhos', 'Total de galhos')),
         dist, prodOut[lado], prodWarn[lado]);
     });
     var prodDiff = h('p', { class: 'hint' });
@@ -1912,7 +1916,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     } }, icon('close', 20));
     var prodWrap = h('div', { class: 'field', hidden: true },
       h('div', { class: 'sec-h' }, h('span', { class: 'flabel' }, 'Estimativa de produtividade'), btnProdX),
-      h('p', { class: 'hint' }, 'Informe quantas plantas foram avaliadas e o total de vagens de cada tratamento: o app calcula as vagens por planta. Com as vagens por nº de grãos, calcula também grãos por vagem e por planta.'),
+      h('p', { class: 'hint' }, 'Informe quantas plantas foram avaliadas e o total de vagens e de galhos de cada tratamento: o app calcula as vagens e os galhos por planta. Com as vagens por nº de grãos, calcula também grãos por vagem e por planta.'),
       prodBlocks, btnDist, prodErr, prodDiff);
     function showProd() { prodWrap.hidden = !prodOpen; btnProd.hidden = prodOpen || !S.canWrite; }
     function prodParsed() {
@@ -1941,6 +1945,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
         var x = R[lado] = prodResumo(r.dados[lado]);
         var partes = [];
         if (x.vpp != null) partes.push(fmtDec(x.vpp, 1) + ' vagens por planta');
+        if (x.gapl != null) partes.push(fmtDec(x.gapl, 1) + ' galhos por planta');
         if (x.gpv != null) partes.push(fmtDec(x.gpv, 2) + ' grãos por vagem');
         if (x.gpp != null) partes.push(fmtDec(x.gpp, 1) + ' grãos por planta');
         if (x.vagensTotal == null && x.somaDist) partes.push('total de vagens = soma (' + x.somaDist + ')');
@@ -1950,6 +1955,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       });
       var linhas = [];
       if (R.padrao.vpp != null && R.teste.vpp != null) linhas.push('vagens por planta ' + diffTxt(R.padrao.vpp, R.teste.vpp, '', 1));
+      if (R.padrao.gapl != null && R.teste.gapl != null) linhas.push('galhos por planta ' + diffTxt(R.padrao.gapl, R.teste.gapl, '', 1));
       if (R.padrao.gpp != null && R.teste.gpp != null) linhas.push('grãos por planta ' + diffTxt(R.padrao.gpp, R.teste.gpp, '', 1));
       prodDiff.textContent = linhas.length ? 'Diferença do teste: ' + linhas.join(' · ') : '';
       return r;

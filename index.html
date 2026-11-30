@@ -37,6 +37,8 @@
   --danger-soft:#FBE4E1;
   --warn:#9A5B00;
   --warn-soft:#FBEBCF;
+  --prod:#1D5E73;
+  --prod-soft:#DAEDF3;
   --on-danger:#FFFFFF;
   --shade:rgba(12,18,14,.55);
   --shadow:0 1px 2px rgba(23,33,26,.06),0 6px 16px rgba(23,33,26,.06);
@@ -59,7 +61,7 @@
     --focus:#7DBF808C;--focus-soft:#7DBF802E;
     --elysian:#86B4DE;--elysian-soft:#1B2C3C;--humaax:#D9A866;--humaax-soft:#36291A;
     --other:#A7B2AA;--other-soft:#262F28;--on-tag:#0D120F;
-    --danger:#F28B80;--danger-soft:#3A1D1A;--on-danger:#1B0B09;--warn:#F0B35A;--warn-soft:#3A2A12;
+    --danger:#F28B80;--danger-soft:#3A1D1A;--on-danger:#1B0B09;--warn:#F0B35A;--warn-soft:#3A2A12;--prod:#8CCADC;--prod-soft:#16313A;
     --shade:rgba(0,0,0,.62);
     --shadow:0 1px 2px rgba(0,0,0,.35),0 6px 18px rgba(0,0,0,.28);
     color-scheme:dark;
@@ -72,7 +74,7 @@
   --focus:#7DBF808C;--focus-soft:#7DBF802E;
   --elysian:#86B4DE;--elysian-soft:#1B2C3C;--humaax:#D9A866;--humaax-soft:#36291A;
   --other:#A7B2AA;--other-soft:#262F28;--on-tag:#0D120F;
-  --danger:#F28B80;--danger-soft:#3A1D1A;--on-danger:#1B0B09;--warn:#F0B35A;--warn-soft:#3A2A12;
+  --danger:#F28B80;--danger-soft:#3A1D1A;--on-danger:#1B0B09;--warn:#F0B35A;--warn-soft:#3A2A12;--prod:#8CCADC;--prod-soft:#16313A;
   --shade:rgba(0,0,0,.62);
   --shadow:0 1px 2px rgba(0,0,0,.35),0 6px 18px rgba(0,0,0,.28);
   color-scheme:dark;
@@ -189,6 +191,12 @@ h1{margin:0;font-family:var(--f-display);font-weight:800;font-stretch:112.5%;fon
 .duerow .ico{color:var(--ink-3);grid-row:1/3;grid-column:2}
 .duerow:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:8px}
 .due-rep{color:var(--leaf);background:var(--leaf-soft)}
+.due-prod{color:var(--prod);background:var(--prod-soft)}
+.due-prod .ico svg{width:15px;height:15px}
+.duerow .due-prod{grid-column:1/-1}
+.quad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.quad label{font-size:13.5px}
+.warn-txt{color:var(--warn);font-weight:700}
 .repbox{border-left-color:var(--leaf)}
 .rep-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:4px;font-size:14px;color:var(--ink-2)}
 .rep-meta strong{color:var(--ink)}
@@ -747,8 +755,38 @@ function textoAval(st) {
     : 'Avaliar até ' + fmtDateShort(st.limite) + ' · ' + (st.restam === 1 ? 'resta 1 dia' : 'restam ' + st.restam + ' dias');
   return 'Avaliação atrasada há ' + (st.atraso === 1 ? '1 dia' : st.atraso + ' dias') + ' (prazo era ' + fmtDateShort(st.limite) + ')';
 }
+/* Estimativa de produtividade: contagem de vagens por tratamento.
+   Vagens por planta = total de vagens ÷ plantas avaliadas; com as vagens por nº de grãos,
+   grãos por vagem = grãos contados ÷ vagens contadas e grãos por planta = vagens por planta × grãos por vagem. */
+var GRAOS = [1, 2, 3, 4];
+var PCAMPOS = ['plantas', 'vagens', 'g1', 'g2', 'g3', 'g4'];
+function numOuNull(v) { return (typeof v === 'number' && isFinite(v) && v >= 0) ? v : null; }
+function prodResumo(lado) {
+  lado = lado || {};
+  var pl = numOuNull(lado.plantas), tot = numOuNull(lado.vagens);
+  var dist = GRAOS.map(function (g) { return numOuNull(lado['g' + g]); });
+  var temDist = dist.some(function (x) { return x != null; });
+  var soma = 0, graos = 0;
+  dist.forEach(function (x, i) { if (x) { soma += x; graos += x * GRAOS[i]; } });
+  var vagens = tot != null ? tot : (temDist ? soma : null);
+  var r = {
+    plantas: pl, vagensTotal: tot, vagens: vagens,
+    dist: temDist ? dist.map(function (x) { return x || 0; }) : null, somaDist: temDist ? soma : null
+  };
+  r.vpp = (pl > 0 && vagens != null) ? vagens / pl : null;
+  r.gpv = (temDist && soma > 0) ? graos / soma : null;
+  r.gpp = (r.vpp != null && r.gpv != null) ? r.vpp * r.gpv : null;
+  r.difere = !!(temDist && tot != null && soma !== tot);
+  return r;
+}
+/* última avaliação marcada com estimativa de produtividade */
+function estimativaFeita(p) {
+  var out = null;
+  evalList(p).forEach(function (e, i) { if (e.a.prod && e.a.prod.on) out = { key: e.key, idx: i, a: e.a }; });
+  return out;
+}
 function evalTemConteudo(a, nFotos) {
-  return !!(a && (a.estadio || (a.obs && String(a.obs).trim()) || a.nFotos)) || nFotos > 0;
+  return !!(a && (a.estadio || (a.obs && String(a.obs).trim()) || a.nFotos || (a.prod && a.prod.on))) || nFotos > 0;
 }
 
 /* Texto aceito pelas fontes padrão do PDF (WinAnsi): mantém acentos do português. */
@@ -1023,12 +1061,20 @@ async function buildReportPdf(L, info, opts) {
       if ((A && A.calc) || (B && B.calc)) temCalc = true;
       itens.push({ nome: v.nome, un: v.un, dec: v.dec, A: A, B: B });
     });
+    var prod = ev.prod && ev.prod.on ? ev.prod : null, PA = null, PB = null;
+    if (prod) {
+      PA = prodResumo(prod.padrao); PB = prodResumo(prod.teste);
+      var mk = function (r, k) { return r[k] != null ? { media: r[k], n: r.plantas || 0 } : null; };
+      [['vpp', 'Vagens por planta', 'vagens', 1], ['gpv', 'Grãos por vagem', 'grãos', 2], ['gpp', 'Grãos por planta', 'grãos', 1]].forEach(function (d) {
+        if (PA[d[0]] != null || PB[d[0]] != null) itens.push({ nome: d[1], un: d[2], dec: d[3], A: mk(PA, d[0]), B: mk(PB, d[0]) });
+      });
+    }
     if (itens.length) {
       var nomeTeste = [info.teste, info.dose].filter(Boolean).join(' ') || 'Teste';
       var curtoTeste = info.teste || 'Teste';
       var comp = itens.filter(function (it) { return it.A && it.B; });
       var bandH = 60, cardW = (CW - 12) / 2, cardH = 148;
-      label('Teste × padrão fazenda', 16, 34 + (comp.length ? bandH + 14 : 0) + cardH);
+      label('Teste × padrão fazenda', 16, 34 + (comp.length ? Math.min(2, Math.ceil(comp.length / 4)) * (bandH + 8) + 6 : 0) + cardH);
 
       /* legenda */
       page.drawRectangle({ x: M, y: y - 9, width: 9, height: 9, color: C.orange });
@@ -1040,15 +1086,19 @@ async function buildReportPdf(L, info, opts) {
 
       /* faixa de destaques: variação percentual do teste */
       if (comp.length) {
-        var nc = comp.length, colW = CW / nc;
-        rrect(M, y, CW, bandH, 7, { color: C.ink });
-        comp.forEach(function (it, i) {
-          var cx = M + i * colW;
-          if (i) page.drawLine({ start: { x: cx, y: y - 12 }, end: { x: cx, y: y - bandH + 12 }, thickness: 0.6, color: C.bandLine });
-          draw(pctTxt(it.A.media, it.B.media), cx + 14, y - 31, 21, FB, C.orange);
-          draw(ellipsis(it.nome, 8, F, colW - 24), cx + 14, y - 47, 8, F, C.bandSub);
-        });
-        y -= bandH + 14;
+        for (var br = 0; br < comp.length; br += 4) {
+          var bRow = comp.slice(br, br + 4), nc = bRow.length, colW = CW / nc;
+          if (y - bandH < BOTTOM) newPage();
+          rrect(M, y, CW, bandH, 7, { color: C.ink });
+          bRow.forEach(function (it, i) {
+            var cx = M + i * colW;
+            if (i) page.drawLine({ start: { x: cx, y: y - 12 }, end: { x: cx, y: y - bandH + 12 }, thickness: 0.6, color: C.bandLine });
+            draw(pctTxt(it.A.media, it.B.media), cx + 14, y - 31, 21, FB, C.orange);
+            draw(ellipsis(it.nome, 8, F, colW - 24), cx + 14, y - 47, 8, F, C.bandSub);
+          });
+          y -= bandH + 8;
+        }
+        y -= 6;
       }
 
       /* cartões com colunas: padrão × teste em escala a partir de zero */
@@ -1091,6 +1141,56 @@ async function buildReportPdf(L, info, opts) {
       }
       if (temCalc) { draw('* Calculada pela altura de planta ÷ número de nós.', M, y - 2, 8, F, C.ink2); y -= 12; }
       y -= 20;
+    }
+
+    /* estimativa de produtividade: contagem de vagens e distribuição por nº de grãos */
+    if (prod && [PA, PB].some(function (r) { return r.plantas != null || r.vagens != null; })) {
+      var tTeste = info.teste || 'Teste';
+      var lados = [['Padrão fazenda', PA], [tTeste, PB]].filter(function (l) { return l[1].plantas != null || l[1].vagens != null; });
+      var temDistAlgum = lados.some(function (l) { return l[1].dist; });
+      label('Estimativa de produtividade · contagem de vagens', 14, 40 + 22 * (lados.length + 1));
+      var difere = false;
+      var cel = function (v) { return v == null ? '—' : fmtNum(v); };
+      table([{ t: 'Tratamento', w: 121 }, { t: 'Plantas', w: 66 }, { t: 'Total vagens', w: 84 },
+        { t: '1 grão', w: 60 }, { t: '2 grãos', w: 60 }, { t: '3 grãos', w: 60 }, { t: '4 grãos', w: 60 }],
+        lados.map(function (l) {
+          var r = l[1];
+          if (r.difere) difere = true;
+          return [l[0], cel(r.plantas), r.vagensTotal != null ? fmtNum(r.vagensTotal) + (r.difere ? '*' : '') : (r.vagens != null ? fmtNum(r.vagens) + ' (soma)' : '—')]
+            .concat(GRAOS.map(function (g, i) { return r.dist ? fmtNum(r.dist[i]) : '—'; }));
+        }));
+      if (difere) { draw('* A soma das vagens por número de grãos é diferente do total informado; grãos por vagem usa as vagens contadas por grão.', M, y - 12, 7.5, F, C.ink2); y -= 16; }
+      y -= 22;
+
+      if (temDistAlgum) {
+        var GC = [L.rgb(0.86, 0.92, 0.86), L.rgb(0.63, 0.79, 0.64), L.rgb(0.33, 0.58, 0.37), L.rgb(0.13, 0.35, 0.18)];
+        var comDist = lados.filter(function (l) { return l[1].dist && l[1].somaDist > 0; });
+        label('Vagens por número de grãos (%)', 16, 30 + comDist.length * 30 + 20);
+        var bx = M + 104, bw = CW - 104 - 92, bh = 18;
+        comDist.forEach(function (l) {
+          var r = l[1];
+          draw(ellipsis(l[0], 9, FB, 98), M, y - 13, 9, FB, C.ink);
+          var x0 = bx;
+          r.dist.forEach(function (v, i) {
+            if (!v) return;
+            var w = v / r.somaDist * bw;
+            page.drawRectangle({ x: x0, y: y - bh, width: w, height: bh, color: GC[i] });
+            var pc = fmtDec(v / r.somaDist * 100, 0) + '%';
+            if (w >= tw(pc, 8, FB) + 6) draw(pc, x0 + (w - tw(pc, 8, FB)) / 2, y - 12.5, 8, FB, i >= 2 ? C.white : C.ink);
+            x0 += w;
+          });
+          draw(fmtDec(r.gpv, 2) + ' grãos/vagem', bx + bw + 8, y - 13, 8.5, F, C.ink2);
+          y -= bh + 12;
+        });
+        var lgx = bx;
+        GRAOS.forEach(function (g, i) {
+          page.drawRectangle({ x: lgx, y: y - 8, width: 9, height: 9, color: GC[i] });
+          var t = g === 1 ? '1 grão' : g + ' grãos';
+          draw(t, lgx + 13, y - 7, 8, F, C.ink2);
+          lgx += 13 + tw(t, 8, F) + 16;
+        });
+        y -= 30;
+      }
     }
 
     label('Observações', 14);
@@ -1488,7 +1588,13 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
         p.consultor ? h('span', { class: 'folder-cons' }, h('span', { class: 'muted' }, 'Consultor: '), p.consultor) : null,
         h('span', { class: 'folder-meta' }, meta, dap != null && dap >= 0 ? h('span', { class: 'mono' }, ' · ' + dap + ' DAP') : null),
         h('span', { class: 'folder-status' + (done ? ' done' : '') }, h('span', { class: 'dot' }), status),
-        dueChip(statusAval(p, null, S.prazos))));
+        dueChip(statusAval(p, null, S.prazos)),
+        prodChip(estimativaFeita(p))));
+  }
+  function prodChip(est) {
+    if (!est) return null;
+    return h('span', { class: 'due due-prod' }, icon('check', 16),
+      'Estimativa de produtividade · ' + ordCurto(est.idx) + ' avaliação' + (est.a.estadio ? ' (' + String(est.a.estadio).trim() + ')' : ''));
   }
   function dueChip(st) {
     if (!st) return null;
@@ -1507,7 +1613,8 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
           h('b', null, x.p.nome || 'Sem nome'), icon('right', 20),
           h('span', { class: 'rep-meta' },
             h('span', { class: 'stage-tag' }, x.st.estadioBase),
-            h('span', null, 'Última avaliação ' + fmtDate(x.st.base) + ' · ', h('strong', null, haDias(x.st.dias)))));
+            h('span', null, 'Última avaliação ' + fmtDate(x.st.base) + ' · ', h('strong', null, haDias(x.st.dias)))),
+          estimativaFeita(x.p) ? h('span', { class: 'due due-prod' }, icon('check', 16), 'Estimativa de produtividade feita') : null);
       }));
   }
   function dueBox(all) {
@@ -1593,7 +1700,8 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     var strip = fotos.length ? h('span', { class: 'estrip' }, fotos.slice(0, 6).map(function (f) { return h('img', { src: f.thumb || srcFoto(f), alt: '', loading: 'lazy' }); })) : null;
     return h('a', { class: 'etile', href: '#p-' + pid + '-' + key },
       h('span', { class: 'enum' }, ordCurto(i)),
-      h('span', { class: 'ebody' }, h('span', { class: 'etitle' }, ordTitulo(i)), h('span', { class: 'esub' }, sub)),
+      h('span', { class: 'ebody' }, h('span', { class: 'etitle' }, ordTitulo(i)), h('span', { class: 'esub' }, sub),
+        a.prod && a.prod.on ? h('span', { class: 'due due-prod' }, icon('check', 16), 'Estimativa de produtividade') : null),
       icon('right', 22), strip);
   }
   async function novaAvaliacao(pid, btn) {
@@ -1761,11 +1869,109 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     }
     function bioVals() { return Object.assign({ vars: bioOpen ? bioVars.slice() : [] }, bioParsed().dados); }
 
+    /* estimativa de produtividade: plantas avaliadas, total de vagens e vagens por nº de grãos, por tratamento */
+    var prodOpen = false, distOpen = false, prodLast = { padrao: {}, teste: {} };
+    var prodIn = { padrao: {}, teste: {} }, prodOut = {}, prodWarn = {}, prodTesteLbl = null, distRows = [];
+    var prodErr = h('p', { class: 'err', hidden: true }, 'Use só números inteiros (contagens), sem vírgula.');
+    function prodInput(lado, campo, rotulo) {
+      var id = 'prod-' + lado + '-' + campo;
+      var inp = h('input', { id: id, class: 'input mono bio-in', inputmode: 'numeric', autocomplete: 'off', maxlength: '6' });
+      prodIn[lado][campo] = inp;
+      inp.addEventListener('input', function () { var r = updProd(); if (r.ok) { edited = true; saver.push(vals(), 900); } });
+      inp.addEventListener('blur', function () { saver.flush(); });
+      return h('div', { class: 'field' }, h('label', { for: id }, rotulo), inp);
+    }
+    var prodBlocks = ['padrao', 'teste'].map(function (lado) {
+      var ttl = h('span', { class: 'flabel' }, lado === 'padrao' ? 'Padrão fazenda' : 'Teste');
+      if (lado === 'teste') prodTesteLbl = ttl;
+      var dist = h('div', { class: 'quad', hidden: true }, GRAOS.map(function (g) { return prodInput(lado, 'g' + g, g === 1 ? '1 grão' : g + ' grãos'); }));
+      distRows.push(dist);
+      prodOut[lado] = h('p', { class: 'bio-res prod-res' });
+      prodWarn[lado] = h('p', { class: 'hint warn-txt', hidden: true });
+      return h('div', { class: 'bio-var' }, ttl,
+        h('div', { class: 'pair' }, prodInput(lado, 'plantas', 'Plantas avaliadas'), prodInput(lado, 'vagens', 'Total de vagens')),
+        dist, prodOut[lado], prodWarn[lado]);
+    });
+    var prodDiff = h('p', { class: 'hint' });
+    var btnDist = h('button', { type: 'button', class: 'add-opt', onclick: function () {
+      distOpen = true; updProd(); prodIn.padrao.g1.focus();
+    } }, icon('plus', 20), 'Adicionar vagens por nº de grãos');
+    var btnProd = h('button', { type: 'button', class: 'add-opt', onclick: function () {
+      prodOpen = true; showProd(); updProd(); edited = true; saver.push(vals(), 0);
+      prodIn.padrao.plantas.focus();
+    } }, icon('plus', 20), 'Adicionar estimativa de produtividade');
+    var btnProdX = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remover estimativa de produtividade', onclick: async function () {
+      var temDados = PCAMPOS.some(function (c) { return prodIn.padrao[c].value.trim() || prodIn.teste[c].value.trim(); });
+      if (temDados) {
+        var ok = await confirmDialog({ title: 'Remover a estimativa de produtividade?', body: 'As contagens de plantas e vagens desta avaliação serão apagadas.', ok: 'Remover' });
+        if (!ok) return;
+      }
+      prodOpen = false; distOpen = false; prodLast = { padrao: {}, teste: {} };
+      ['padrao', 'teste'].forEach(function (l) { PCAMPOS.forEach(function (c) { prodIn[l][c].value = ''; }); });
+      showProd(); updProd(); edited = true; saver.push(vals(), 0);
+    } }, icon('close', 20));
+    var prodWrap = h('div', { class: 'field', hidden: true },
+      h('div', { class: 'sec-h' }, h('span', { class: 'flabel' }, 'Estimativa de produtividade'), btnProdX),
+      h('p', { class: 'hint' }, 'Informe quantas plantas foram avaliadas e o total de vagens de cada tratamento: o app calcula as vagens por planta. Com as vagens por nº de grãos, calcula também grãos por vagem e por planta.'),
+      prodBlocks, btnDist, prodErr, prodDiff);
+    function showProd() { prodWrap.hidden = !prodOpen; btnProd.hidden = prodOpen || !S.canWrite; }
+    function prodParsed() {
+      var dados = { padrao: {}, teste: {} }, ok = true;
+      ['padrao', 'teste'].forEach(function (lado) {
+        PCAMPOS.forEach(function (c) {
+          var el = prodIn[lado][c], t = el.value.trim(), n = null;
+          if (t) n = /^\d{1,6}$/.test(t) ? Number(t) : NaN;
+          var bad = Number.isNaN(n);
+          el.setAttribute('aria-invalid', bad ? 'true' : 'false');
+          if (bad) { ok = false; n = prodLast[lado][c] != null ? prodLast[lado][c] : null; } else prodLast[lado][c] = n;
+          dados[lado][c] = n;
+        });
+      });
+      return { ok: ok, dados: dados };
+    }
+    function updProd() {
+      var r = prodParsed();
+      prodErr.hidden = r.ok;
+      var temDist = ['padrao', 'teste'].some(function (l) { return GRAOS.some(function (g) { return r.dados[l]['g' + g] != null; }); });
+      if (temDist) distOpen = true;
+      distRows.forEach(function (d) { d.hidden = !distOpen; });
+      btnDist.hidden = distOpen || !S.canWrite;
+      var R = {};
+      ['padrao', 'teste'].forEach(function (lado) {
+        var x = R[lado] = prodResumo(r.dados[lado]);
+        var partes = [];
+        if (x.vpp != null) partes.push(fmtDec(x.vpp, 1) + ' vagens por planta');
+        if (x.gpv != null) partes.push(fmtDec(x.gpv, 2) + ' grãos por vagem');
+        if (x.gpp != null) partes.push(fmtDec(x.gpp, 1) + ' grãos por planta');
+        if (x.vagensTotal == null && x.somaDist) partes.push('total de vagens = soma (' + x.somaDist + ')');
+        prodOut[lado].textContent = partes.join(' · ');
+        prodWarn[lado].hidden = !x.difere;
+        prodWarn[lado].textContent = x.difere ? 'A soma das vagens por nº de grãos (' + x.somaDist + ') é diferente do total de vagens (' + x.vagensTotal + ').' : '';
+      });
+      var linhas = [];
+      if (R.padrao.vpp != null && R.teste.vpp != null) linhas.push('vagens por planta ' + diffTxt(R.padrao.vpp, R.teste.vpp, '', 1));
+      if (R.padrao.gpp != null && R.teste.gpp != null) linhas.push('grãos por planta ' + diffTxt(R.padrao.gpp, R.teste.gpp, '', 1));
+      prodDiff.textContent = linhas.length ? 'Diferença do teste: ' + linhas.join(' · ') : '';
+      return r;
+    }
+    function setProd(pr) {
+      pr = pr || {};
+      ['padrao', 'teste'].forEach(function (lado) {
+        PCAMPOS.forEach(function (c) {
+          var v = pr[lado] && typeof pr[lado][c] === 'number' ? pr[lado][c] : null;
+          prodIn[lado][c].value = v == null ? '' : String(v);
+        });
+      });
+      prodOpen = !!pr.on;
+      prodLast = { padrao: {}, teste: {} };
+    }
+    function prodVals() { var d = prodParsed().dados; return { on: prodOpen, padrao: d.padrao, teste: d.teste }; }
+
     var form = h('section', { class: 'card' },
       h('div', { class: 'two' },
         h('div', { class: 'field' }, h('label', { for: 'estadio' }, 'Estádio fenológico'), estadio),
         h('div', { class: 'field' }, h('label', { for: 'data-aval' }, 'Data da avaliação'), data, dap)),
-      btnPop, popWrap, btnBio, bioWrap,
+      btnPop, popWrap, btnBio, bioWrap, btnProd, prodWrap,
       saveState);
     var countEl = h('span', { class: 'count mono' });
     var grid = h('div', { class: 'grid' });
@@ -1791,7 +1997,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     function popValido(el) { var n = parseNum(el.value); return n === null || (isFinite(n) && n >= 0 && n < 1000); }
     function vals() {
       return { estadio: estadio.value.trim(), data: isISODate(data.value) ? data.value : '', obs: obs.value.replace(/\s+$/, ''),
-        popPadrao: popNum(popPadrao), popTeste: popNum(popTeste), bio: bioVals() };
+        popPadrao: popNum(popPadrao), popTeste: popNum(popTeste), bio: bioVals(), prod: prodVals() };
     }
     function updPop() {
       var a = popNum(popPadrao), b = popNum(popTeste);
@@ -1818,7 +2024,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     var saver = makeSaver(async function (v) {
       var now = new Date().toISOString();
       var patch = { avaliacoes: {}, atualizadoEm: now };
-      patch.avaliacoes[key] = { estadio: v.estadio, data: v.data, obs: v.obs, popPadrao: v.popPadrao, popTeste: v.popTeste, bio: v.bio, atualizadoEm: now };
+      patch.avaliacoes[key] = { estadio: v.estadio, data: v.data, obs: v.obs, popPadrao: v.popPadrao, popTeste: v.popTeste, bio: v.bio, prod: v.prod, atualizadoEm: now };
       await dbw(function () { return prodRef(pid).update(patch); });
     }, function (st, e) {
       if (st === 'saved') edited = false;
@@ -1864,6 +2070,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
         popTeste.value = typeof a.popTeste === 'number' ? fmtNum(a.popTeste) : '';
         popOpen = temPop;
         setBio(a.bio);
+        setProd(a.prod);
         saver.seed(Object.assign(vals(), { estadio: a.estadio || '', data: a.data || '', obs: a.obs || '' }));
         seeded = true;
         if (a.atualizadoEm) showState('saved');
@@ -1878,7 +2085,14 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
         }
         var focoBio = BIO.some(function (v) { return document.activeElement === bioIn[v.k].padrao || document.activeElement === bioIn[v.k].teste; });
         if (!focoBio) setBio(a.bio);
+        var focoProd = ['padrao', 'teste'].some(function (l) { return PCAMPOS.some(function (c) { return document.activeElement === prodIn[l][c]; }); });
+        if (!focoProd) setProd(a.prod);
       }
+      prodTesteLbl.textContent = p.teste ? 'Teste (' + p.teste + ')' : 'Teste';
+      showProd();
+      updProd();
+      ['padrao', 'teste'].forEach(function (l) { PCAMPOS.forEach(function (c) { prodIn[l][c].disabled = !S.canWrite; }); });
+      btnProdX.hidden = !S.canWrite;
       bioTesteLbls.forEach(function (l) { l.textContent = p.teste || 'Teste'; });
       showBio();
       updBio();
@@ -2304,7 +2518,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
           } catch (x) { faltando++; fotos.push({ missing: true, nome: f.nome }); }
         }
         secoes.push({ titulo: ordTitulo(e.idx), curto: ordCurto(e.idx), estadio: e.a.estadio || '', data: e.a.data || '', obs: e.a.obs || '',
-          popPadrao: e.a.popPadrao, popTeste: e.a.popTeste, bio: e.a.bio || null, fotos: fotos });
+          popPadrao: e.a.popPadrao, popTeste: e.a.popTeste, bio: e.a.bio || null, prod: e.a.prod || null, fotos: fotos });
       }
       prog.set('Montando o PDF…', 0.9);
       var bytes = await buildReportPdf(PDFLib, {

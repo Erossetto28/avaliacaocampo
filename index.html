@@ -199,6 +199,12 @@ h1{margin:0;font-family:var(--f-display);font-weight:800;font-stretch:112.5%;fon
 .trio label{font-size:13.5px;line-height:1.2}
 .quad label{font-size:13.5px}
 .warn-txt{color:var(--warn);font-weight:700}
+.frase{margin:0;padding:10px 12px;border-radius:10px;background:var(--leaf-soft);color:var(--ink);font-size:14.5px;font-weight:600;line-height:1.4}
+.est-wrap{padding-top:12px;border-top:1px dashed var(--rule)}
+.est-res{display:grid;gap:6px}
+.est-line{margin:0;font-size:15px}
+.est-line span{color:var(--ink-2)}
+.aviso-pmg{padding:8px 10px;border-radius:9px;background:var(--warn-soft);color:var(--warn);font-weight:700}
 .repbox{border-left-color:var(--leaf)}
 .rep-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:4px;font-size:14px;color:var(--ink-2)}
 .rep-meta strong{color:var(--ink)}
@@ -770,7 +776,8 @@ function prodResumo(lado) {
   var temDist = dist.some(function (x) { return x != null; });
   var soma = 0, graos = 0;
   dist.forEach(function (x, i) { if (x) { soma += x; graos += x * GRAOS[i]; } });
-  var vagens = tot != null ? tot : (temDist ? soma : null);
+  /* com as classes de grãos preenchidas, o total de vagens é a soma delas */
+  var vagens = temDist ? soma : tot;
   var r = {
     plantas: pl, vagensTotal: tot, vagens: vagens,
     dist: temDist ? dist.map(function (x) { return x || 0; }) : null, somaDist: temDist ? soma : null
@@ -778,10 +785,76 @@ function prodResumo(lado) {
   r.vpp = (pl > 0 && vagens != null) ? vagens / pl : null;
   r.galhos = gal;
   r.gapl = (pl > 0 && gal != null) ? gal / pl : null;
+  r.graos = temDist ? graos : null;
   r.gpv = (temDist && soma > 0) ? graos / soma : null;
-  r.gpp = (r.vpp != null && r.gpv != null) ? r.vpp * r.gpv : null;
+  /* grãos por planta = total de grãos contados ÷ plantas amostradas */
+  r.gpp = (pl > 0 && temDist) ? graos / pl : null;
   r.difere = !!(temDist && tot != null && soma !== tot);
   return r;
+}
+/* Produtividade estimada:
+   plantas/ha = (plantas por metro ÷ espaçamento) × 10.000
+   kg/ha = plantas/ha × grãos/planta × (PMG ÷ 1000) ÷ 1000;  sc/ha = kg/ha ÷ 60
+   Cenários: mínimo (s/m e PMG menos a variação), central e máximo (mais a variação). */
+function estParams(est, lado) {
+  if (!est) return null;
+  var src = est.comum !== false ? (est.c || {}) : (est[lado] || {});
+  return { sm: numOuNull(src.sm), smVar: numOuNull(src.smVar) || 0, pmg: numOuNull(src.pmg), pmgVar: numOuNull(src.pmgVar) || 0, esp: numOuNull(est.esp) };
+}
+function prodHa(gpp, sm, pmg, esp) {
+  if (!(gpp > 0 && sm > 0 && pmg > 0 && esp > 0)) return null;
+  var plha = sm / esp * 10000, kg = plha * gpp * pmg / 1e6;
+  return { plha: plha, kg: kg, sc: kg / 60 };
+}
+function estimativaHa(r, p) {
+  if (!r || !p || r.gpp == null) return null;
+  var c = prodHa(r.gpp, p.sm, p.pmg, p.esp);
+  if (!c) return null;
+  return { central: c, min: prodHa(r.gpp, p.sm - p.smVar, p.pmg - p.pmgVar, p.esp), max: prodHa(r.gpp, p.sm + p.smVar, p.pmg + p.pmgVar, p.esp) || c, params: p };
+}
+function comVar(v, dv, un) { return fmtNum(v) + (dv ? ' ± ' + fmtNum(dv) : '') + (un ? ' ' + un : ''); }
+function estPremissas(est, nomes) {
+  var out = [], esp = numOuNull(est.esp);
+  var lin = function (q) { return comVar(q.sm, q.smVar, 'plantas/m') + ' · PMG ' + comVar(q.pmg, q.pmgVar, 'g'); };
+  var esps = esp ? 'espaçamento ' + fmtDec(esp, 2) + ' m' : 'espaçamento não informado';
+  if (est.comum !== false) {
+    var q = estParams(est, 'padrao');
+    out.push('Premissas: ' + (q.sm && q.pmg ? lin(q) + ' · ' : '') + esps + (q.sm && esp ? ' (' + fmtNum(Math.round(q.sm / esp * 10000)) + ' plantas/ha)' : '') + '.');
+  } else {
+    out.push('Premissas: ' + esps + '.');
+    [['padrao', nomes[0]], ['teste', nomes[1]]].forEach(function (l) { var q = estParams(est, l[0]); if (q.sm && q.pmg) out.push(l[1] + ': ' + lin(q) + '.'); });
+  }
+  return out;
+}
+/* "1, 2 e 3" */
+function listaPt(a) { return a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1]; }
+/* frase de leitura automática da contagem de vagens por nº de grãos */
+function fraseLeitura(A, B, nomeT) {
+  if (!A || !B || !A.dist || !B.dist) return '';
+  var porPl = A.plantas > 0 && B.plantas > 0 && A.plantas !== B.plantas;
+  var k = function (r, v) { return porPl ? v / r.plantas : v; };
+  var dv = k(B, B.somaDist) - k(A, A.somaDist), dg = k(B, B.graos) - k(A, A.graos);
+  var q = function (x) { return porPl ? fmtDec(Math.abs(x), 1) : fmtNum(Math.abs(Math.round(x))); };
+  var zero = function (x) { return porPl ? Math.abs(x) < 0.05 : Math.round(x) === 0; };
+  var rel = function (x) { return x > 0 ? 'a mais' : 'a menos'; };
+  var suf = porPl ? ' por planta' : '';
+  var parte;
+  if (zero(dv) && zero(dg)) parte = 'teve o mesmo número de vagens e de grãos' + suf + ' que o padrão fazenda';
+  else if (zero(dv)) parte = 'teve o mesmo número de vagens' + suf + ' e ' + q(dg) + ' grãos ' + rel(dg) + ' que o padrão fazenda';
+  else if (zero(dg)) parte = 'produziu ' + q(dv) + ' vagens' + suf + ' ' + rel(dv) + ' e o mesmo número de grãos que o padrão fazenda';
+  else if ((dv > 0) === (dg > 0)) parte = 'produziu ' + q(dv) + ' vagens e ' + q(dg) + ' grãos' + suf + ' ' + rel(dv) + ' que o padrão fazenda';
+  else parte = 'produziu ' + q(dv) + ' vagens ' + rel(dv) + ' e ' + q(dg) + ' grãos ' + rel(dg) + suf + ' que o padrão fazenda';
+  var mais = [], menos = [];
+  GRAOS.forEach(function (g, i) {
+    var d = k(B, B.dist[i]) - k(A, A.dist[i]);
+    if (zero(d)) return;
+    (d > 0 ? mais : menos).push(g);
+  });
+  var cls = function (a) { return 'vagens de ' + listaPt(a) + (a.length === 1 && a[0] === 1 ? ' grão' : ' grãos'); };
+  var extra = [];
+  if (mais.length) extra.push('mais ' + cls(mais));
+  if (menos.length) extra.push('menos ' + cls(menos));
+  return 'O tratamento ' + nomeT + ' ' + parte + (extra.length ? ', com ' + extra.join(' e ') : '') + '.';
 }
 /* última avaliação marcada com estimativa de produtividade */
 function estimativaFeita(p) {
@@ -890,7 +963,7 @@ async function buildReportPdf(L, info, opts) {
   var C = {
     ink: L.rgb(0.09, 0.13, 0.10), ink2: L.rgb(0.34, 0.39, 0.35), rule: L.rgb(0.80, 0.84, 0.79),
     leaf: L.rgb(0.18, 0.41, 0.23), leafSoft: L.rgb(0.74, 0.86, 0.75), panel: L.rgb(0.945, 0.957, 0.935), white: L.rgb(1, 1, 1),
-    orange: L.rgb(0.95, 0.49, 0.06), grey: L.rgb(0.72, 0.75, 0.72), bandSub: L.rgb(0.80, 0.84, 0.81), bandLine: L.rgb(0.30, 0.35, 0.31)
+    orange: L.rgb(0.95, 0.49, 0.06), grey: L.rgb(0.72, 0.75, 0.72), greyD: L.rgb(0.47, 0.51, 0.48), red: L.rgb(0.71, 0.14, 0.09), bandSub: L.rgb(0.80, 0.84, 0.81), bandLine: L.rgb(0.30, 0.35, 0.31)
   };
   var PW = 595.28, PH = 841.89, M = 42, CW = PW - 2 * M, BOTTOM = 58;
   var pages = [], page = null, y = 0, tag = '', cont = '';
@@ -1069,7 +1142,7 @@ async function buildReportPdf(L, info, opts) {
     if (prod) {
       PA = prodResumo(prod.padrao); PB = prodResumo(prod.teste);
       var mk = function (r, k) { return r[k] != null ? { media: r[k], n: r.plantas || 0 } : null; };
-      [['vpp', 'Vagens por planta', 'vagens', 1], ['gapl', 'Galhos por planta', 'galhos', 1], ['gpv', 'Grãos por vagem', 'grãos', 2], ['gpp', 'Grãos por planta', 'grãos', 1]].forEach(function (d) {
+      [['vpp', 'Vagens por planta', 'vagens', 1], ['gapl', 'Galhos por planta', 'galhos', 1], ['gpp', 'Grãos por planta', 'grãos', 1]].forEach(function (d) {
         if (PA[d[0]] != null || PB[d[0]] != null) itens.push({ nome: d[1], un: d[2], dec: d[3], A: mk(PA, d[0]), B: mk(PB, d[0]) });
       });
     }
@@ -1147,29 +1220,97 @@ async function buildReportPdf(L, info, opts) {
       y -= 20;
     }
 
-    /* estimativa de produtividade: contagem de vagens e distribuição por nº de grãos */
+    /* estimativa de produtividade: contagem de vagens por nº de grãos (didático) e produtividade estimada */
     if (prod && [PA, PB].some(function (r) { return r.plantas != null || r.vagens != null || r.galhos != null; })) {
       var tTeste = info.teste || 'Teste';
-      var lados = [['Padrão fazenda', PA], [tTeste, PB]].filter(function (l) { return l[1].plantas != null || l[1].vagens != null || l[1].galhos != null; });
-      var temDistAlgum = lados.some(function (l) { return l[1].dist; });
-      label('Estimativa de produtividade · contagens', 14, 40 + 22 * (lados.length + 1));
-      var difere = false;
-      var cel = function (v) { return v == null ? '—' : fmtNum(v); };
-      table([{ t: 'Tratamento', w: 111 }, { t: 'Plantas', w: 58 }, { t: 'Total vagens', w: 78 }, { t: 'Total galhos', w: 72 },
-        { t: '1 grão', w: 48 }, { t: '2 grãos', w: 48 }, { t: '3 grãos', w: 48 }, { t: '4 grãos', w: 48 }],
-        lados.map(function (l) {
-          var r = l[1];
-          if (r.difere) difere = true;
-          return [l[0], cel(r.plantas), r.vagensTotal != null ? fmtNum(r.vagensTotal) + (r.difere ? '*' : '') : (r.vagens != null ? fmtNum(r.vagens) + ' (soma)' : '—'), cel(r.galhos)]
-            .concat(GRAOS.map(function (g, i) { return r.dist ? fmtNum(r.dist[i]) : '—'; }));
-        }));
-      if (difere) { draw('* A soma das vagens por número de grãos é diferente do total informado; grãos por vagem usa as vagens contadas por grão.', M, y - 12, 7.5, F, C.ink2); y -= 16; }
-      y -= 22;
+      var C_PAD = C.greyD, C_TES = C.orange;
+      var temDistAlgum = !!(PA.dist || PB.dist);
+      var porPl = PA.plantas > 0 && PB.plantas > 0 && PA.plantas !== PB.plantas;
+      var cw2 = (CW - 12) / 2;
+      var legenda = function () {
+        page.drawRectangle({ x: M, y: y - 9, width: 9, height: 9, color: C_PAD });
+        draw('Padrão fazenda', M + 14, y - 8, 8.5, FB, C.ink);
+        var lx2 = M + 14 + tw('Padrão fazenda', 8.5, FB) + 18;
+        page.drawRectangle({ x: lx2, y: y - 9, width: 9, height: 9, color: C_TES });
+        draw([info.teste, info.dose].filter(Boolean).join(' ') || 'Teste', lx2 + 14, y - 8, 8.5, FB, C.ink);
+        y -= 22;
+      };
+      var selo = function (x, top, w, txt) {
+        var bw2 = tw(txt, 8.5, FB) + 16;
+        rrect(x + w - 14 - bw2, top - 10, bw2, 17, 8.5, { color: C.orange });
+        draw(txt, x + w - 14 - bw2 + 8, top - 22, 8.5, FB, C.white);
+        return bw2;
+      };
 
+      /* 1. cartões de resumo: padrão à esquerda, teste à direita */
+      var ch2 = 92;
+      label('Contagem de vagens por número de grãos', 16, 30 + ch2);
+      legenda();
+      [['Padrão fazenda', PA, C_PAD], [tTeste, PB, C_TES]].forEach(function (s, k) {
+        var x = M + k * (cw2 + 12), top = y, r = s[1], bw2 = 0;
+        rrect(x, top, cw2, ch2, 7, { color: C.white, borderColor: C.rule, borderWidth: 0.8 });
+        if (k === 1 && PA.graos != null && PB.graos != null) {
+          var gA = porPl ? PA.graos / PA.plantas : PA.graos, gB = porPl ? PB.graos / PB.plantas : PB.graos;
+          var pt = pctTxt(gA, gB);
+          if (pt !== '—') bw2 = selo(x, top, cw2, pt + (porPl ? ' grãos/planta' : ' grãos'));
+        }
+        page.drawRectangle({ x: x + 14, y: top - 22, width: 9, height: 9, color: s[2] });
+        draw(ellipsis(s[0], 10, FB, cw2 - 50 - bw2), x + 28, top - 21, 10, FB, C.ink);
+        var colw = (cw2 - 28) / 3;
+        [[r.dist ? r.somaDist : r.vagens, 'vagens', 0], [r.graos, 'grãos', 0], [r.gpv, 'grãos por vagem', 2]].forEach(function (m, j) {
+          var mx = x + 14 + j * colw;
+          var vt = m[0] == null ? '—' : (m[2] ? fmtDec(m[0], m[2]) : fmtNum(m[0]));
+          draw(vt, mx, top - 58, 20, FB, m[0] == null ? C.ink2 : C.ink);
+          draw(m[1], mx, top - 74, 8, F, C.ink2);
+        });
+        if (r.plantas) draw(r.plantas + (r.plantas === 1 ? ' planta amostrada' : ' plantas amostradas'), x + 14, top - 86, 7.5, F, C.ink2);
+      });
+      y -= ch2 + 12;
+
+      /* 2. frase de leitura automática */
+      var frase = fraseLeitura(PA, PB, tTeste);
+      if (frase) {
+        var fl = wrap(frase, 10, F, CW - 30);
+        var fh = fl.length * 14 + 14;
+        if (y - fh < BOTTOM) newPage();
+        rrect(M, y, CW, fh, 7, { color: C.panel });
+        page.drawRectangle({ x: M + 8, y: y - fh + 8, width: 3, height: fh - 16, color: C.leaf });
+        fl.forEach(function (ln, i) { draw(ln, M + 20, y - 18 - i * 14, 10, F, C.ink); });
+        y -= fh + 18;
+      }
+
+      /* 3. barras agrupadas por classe de grãos */
       if (temDistAlgum) {
+        var gh = 112;
+        label('Vagens por classe de grãos' + (porPl ? ' (por planta)' : ''), 16, gh + 56);
+        var grpW = CW / 4, bwid = 38, gap = 8, mxv = 1;
+        [PA, PB].forEach(function (r) { if (r.dist) r.dist.forEach(function (v) { mxv = Math.max(mxv, porPl ? v / r.plantas : v); }); });
+        var base = y - gh - 18;
+        page.drawLine({ start: { x: M, y: base }, end: { x: M + CW, y: base }, thickness: 0.8, color: C.rule });
+        GRAOS.forEach(function (g, i) {
+          var cx = M + i * grpW + grpW / 2;
+          [[PA, C_PAD, -1], [PB, C_TES, 1]].forEach(function (s) {
+            var r = s[0];
+            if (!r.dist) return;
+            var v = porPl ? r.dist[i] / r.plantas : r.dist[i];
+            var hh = v > 0 ? Math.max(2, v / mxv * gh) : 0;
+            var bx2 = s[2] < 0 ? cx - gap / 2 - bwid : cx + gap / 2;
+            if (hh > 0) {
+              rrect(bx2, base + hh, bwid, hh, Math.min(4, hh / 2), { color: s[1] });
+              page.drawRectangle({ x: bx2, y: base, width: bwid, height: Math.min(4, hh / 2), color: s[1] });
+            }
+            var vt = porPl ? fmtDec(v, 1) : fmtNum(v);
+            draw(vt, bx2 + (bwid - tw(vt, 10, FB)) / 2, base + hh + 5, 10, FB, C.ink);
+          });
+          var lt = g === 1 ? '1 grão' : g + ' grãos';
+          draw(lt, cx - tw(lt, 9, FB) / 2, base - 14, 9, FB, C.ink2);
+        });
+        y = base - 34;
+
+        /* 4. composição de cada tratamento (100%) */
         var GC = [L.rgb(0.86, 0.92, 0.86), L.rgb(0.63, 0.79, 0.64), L.rgb(0.33, 0.58, 0.37), L.rgb(0.13, 0.35, 0.18)];
-        var comDist = lados.filter(function (l) { return l[1].dist && l[1].somaDist > 0; });
-        label('Vagens por número de grãos (%)', 16, 30 + comDist.length * 30 + 20);
+        var comDist = [['Padrão fazenda', PA], [tTeste, PB]].filter(function (l) { return l[1].dist && l[1].somaDist > 0; });
+        label('Composição das vagens (% do total do tratamento)', 16, 30 + comDist.length * 30 + 20);
         var bx = M + 104, bw = CW - 104 - 92, bh = 18;
         comDist.forEach(function (l) {
           var r = l[1];
@@ -1179,7 +1320,8 @@ async function buildReportPdf(L, info, opts) {
             if (!v) return;
             var w = v / r.somaDist * bw;
             page.drawRectangle({ x: x0, y: y - bh, width: w, height: bh, color: GC[i] });
-            var pc = fmtDec(v / r.somaDist * 100, 0) + '%';
+            var pc = fmtDec(v / r.somaDist * 100, 1) + '%';
+            if (w < tw(pc, 8, FB) + 6) pc = fmtDec(v / r.somaDist * 100, 0) + '%';
             if (w >= tw(pc, 8, FB) + 6) draw(pc, x0 + (w - tw(pc, 8, FB)) / 2, y - 12.5, 8, FB, i >= 2 ? C.white : C.ink);
             x0 += w;
           });
@@ -1194,6 +1336,122 @@ async function buildReportPdf(L, info, opts) {
           lgx += 13 + tw(t, 8, F) + 16;
         });
         y -= 30;
+      }
+
+      /* 5. tabela compacta com a diferença colorida (verde positiva, vermelha negativa) */
+      var fmtI = function (v) { return v == null ? '—' : fmtNum(v); };
+      var dif = function (a, b, pct, dec) {
+        if (a == null || b == null) return null;
+        var r10 = Math.pow(10, dec || 0), d = Math.round((b - a) * r10) / r10;
+        var t = (d > 0 ? '+' : d < 0 ? '-' : '') + (dec ? fmtDec(Math.abs(d), dec) : fmtNum(Math.abs(d)));
+        if (pct && a > 0) t += ' (' + pctTxt(a, b) + ')';
+        return { t: t, sg: d > 0 ? 1 : d < 0 ? -1 : 0 };
+      };
+      var rowsT = [];
+      if (temDistAlgum) {
+        [4, 3, 2, 1].forEach(function (g) {
+          var a = PA.dist ? PA.dist[g - 1] : null, b = PB.dist ? PB.dist[g - 1] : null;
+          rowsT.push([g === 1 ? '1 grão' : g + ' grãos', fmtI(a), fmtI(b), dif(a, b)]);
+        });
+        var sA = PA.dist ? PA.somaDist : null, sB = PB.dist ? PB.somaDist : null;
+        rowsT.push(['Total de vagens', fmtI(sA), fmtI(sB), dif(sA, sB, true), 'b']);
+        rowsT.push(['Total de grãos', fmtI(PA.graos), fmtI(PB.graos), dif(PA.graos, PB.graos, true), 'b']);
+        rowsT.push(['Grãos por vagem (média)', PA.gpv != null ? fmtDec(PA.gpv, 2) : '—', PB.gpv != null ? fmtDec(PB.gpv, 2) : '—', dif(PA.gpv, PB.gpv, false, 2)]);
+      }
+      var geral = [PA, PB].some(function (r) { return r.vagensTotal != null && (!r.dist || r.vagensTotal !== r.somaDist); });
+      if (geral) rowsT.push([temDistAlgum ? 'Vagens na contagem geral' : 'Total de vagens', fmtI(PA.vagensTotal), fmtI(PB.vagensTotal), dif(PA.vagensTotal, PB.vagensTotal, true)]);
+      if (PA.plantas != null || PB.plantas != null) rowsT.push(['Plantas amostradas', fmtI(PA.plantas), fmtI(PB.plantas), null]);
+      if (PA.galhos != null || PB.galhos != null) rowsT.push(['Total de galhos', fmtI(PA.galhos), fmtI(PB.galhos), dif(PA.galhos, PB.galhos, true)]);
+      if (rowsT.length) {
+        var cols2 = [{ t: 'Contagem', w: 175 }, { t: 'Padrão fazenda', w: 96 }, { t: tTeste, w: 96 }, { t: 'Diferença (' + tTeste + ' - padrão)', w: CW - 367 }];
+        label('Resumo da contagem', 12, 22 * (Math.min(rowsT.length, 6) + 1) + 20);
+        var tHead = function () {
+          page.drawRectangle({ x: M, y: y - 22, width: CW, height: 22, color: C.panel });
+          var xx = M;
+          cols2.forEach(function (c) { draw(ellipsis(c.t.toUpperCase(), 7.5, FB, c.w - 12), xx + 8, y - 14.5, 7.5, FB, C.ink2); xx += c.w; });
+          y -= 22;
+        };
+        tHead();
+        rowsT.forEach(function (rw) {
+          if (y - 22 < BOTTOM) { newPage(); tHead(); }
+          var bold = rw[4] === 'b', cx2 = M;
+          [rw[0], rw[1], rw[2]].forEach(function (v, j) {
+            var f = (j === 0 || bold) ? FB : F;
+            draw(ellipsis(v, 9.5, f, cols2[j].w - 14), cx2 + 8, y - 14.5, 9.5, f, C.ink);
+            cx2 += cols2[j].w;
+          });
+          var d = rw[3];
+          if (d) draw(ellipsis(d.t, 9.5, FB, cols2[3].w - 14), cx2 + 8, y - 14.5, 9.5, FB, d.sg > 0 ? C.leaf : d.sg < 0 ? C.red : C.ink2);
+          else draw('—', cx2 + 8, y - 14.5, 9.5, F, C.ink2);
+          y -= 22;
+          hline(y, 0.5, C.rule);
+        });
+        if (geral && temDistAlgum) { draw('Total de vagens = soma das classes de grãos. "Vagens na contagem geral" é o total informado à parte, que não bate com essa soma.', M, y - 12, 7.5, F, C.ink2); y -= 16; }
+        y -= 24;
+      }
+
+      /* 6. produtividade estimada (opcional) */
+      var est = prod.est && prod.est.on ? prod.est : null;
+      var EA = est ? estimativaHa(PA, estParams(est, 'padrao')) : null, EB = est ? estimativaHa(PB, estParams(est, 'teste')) : null;
+      if (EA || EB) {
+        var ch3 = 96;
+        label('Produtividade estimada', 16, 30 + ch3 + 90);
+        legenda();
+        [['Padrão fazenda', EA, C_PAD], [tTeste, EB, C_TES]].forEach(function (s, k) {
+          var x = M + k * (cw2 + 12), top = y, E = s[1], bw2 = 0;
+          rrect(x, top, cw2, ch3, 7, { color: C.white, borderColor: C.rule, borderWidth: 0.8 });
+          if (k === 1 && EA && EB) {
+            var dsc = Math.round((EB.central.sc - EA.central.sc) * 10) / 10;
+            bw2 = selo(x, top, cw2, (dsc > 0 ? '+' : dsc < 0 ? '-' : '') + fmtDec(Math.abs(dsc), 1) + ' sc/ha (' + pctTxt(EA.central.sc, EB.central.sc) + ')');
+          }
+          page.drawRectangle({ x: x + 14, y: top - 22, width: 9, height: 9, color: s[2] });
+          draw(ellipsis(s[0], 10, FB, cw2 - 50 - bw2), x + 28, top - 21, 10, FB, C.ink);
+          if (!E) { draw('Sem dados suficientes para estimar.', x + 14, top - 56, 9.5, F, C.ink2); return; }
+          var big = fmtDec(E.central.sc, 1);
+          draw(big, x + 14, top - 60, 26, FB, C.ink);
+          draw('sc/ha', x + 14 + tw(big, 26, FB) + 5, top - 60, 10, FB, C.ink2);
+          draw(fmtNum(Math.round(E.central.kg)) + ' kg/ha · ' + fmtNum(Math.round(E.central.plha)) + ' plantas/ha', x + 14, top - 76, 8.5, F, C.ink2);
+          draw('mín ' + (E.min ? fmtDec(E.min.sc, 1) : '—') + ' – máx ' + fmtDec(E.max.sc, 1) + ' sc/ha', x + 14, top - 88, 8.5, FB, C.ink2);
+        });
+        y -= ch3 + 14;
+
+        /* faixa mín–central–máx dos dois tratamentos na mesma escala */
+        var rowsE = [['Padrão fazenda', EA, C_PAD], [tTeste, EB, C_TES]].filter(function (s) { return s[1]; });
+        var vmax = 0;
+        rowsE.forEach(function (s) { vmax = Math.max(vmax, s[1].max.sc); });
+        var step = vmax > 120 ? 20 : 10, axMax = Math.max(step, Math.ceil(vmax * 1.05 / step) * step);
+        var ax0 = M + 104, axW = CW - 104 - 10, rh = 28;
+        if (y - (rowsE.length * rh + 40) < BOTTOM) newPage();
+        rowsE.forEach(function (s) {
+          var E = s[1], cy = y - rh / 2 - 4;
+          draw(ellipsis(s[0], 9, FB, 98), M, cy - 3, 9, FB, C.ink);
+          page.drawRectangle({ x: ax0, y: cy - 0.75, width: axW, height: 1.5, color: C.panel });
+          var x1 = ax0 + (E.min ? E.min.sc : 0) / axMax * axW, x2 = ax0 + E.max.sc / axMax * axW, xc = ax0 + E.central.sc / axMax * axW;
+          page.drawRectangle({ x: x1, y: cy - 5, width: Math.max(1, x2 - x1), height: 10, color: s[2], opacity: 0.35 });
+          page.drawCircle({ x: xc, y: cy, size: 5.5, color: s[2], borderColor: C.white, borderWidth: 1.5 });
+          var ct = fmtDec(E.central.sc, 1);
+          draw(ct, xc - tw(ct, 8.5, FB) / 2, cy + 9, 8.5, FB, C.ink);
+          y -= rh;
+        });
+        page.drawLine({ start: { x: ax0, y: y - 2 }, end: { x: ax0 + axW, y: y - 2 }, thickness: 0.6, color: C.rule });
+        for (var tk = 0; tk <= axMax; tk += step) {
+          var tx = ax0 + tk / axMax * axW, ts = String(tk);
+          page.drawLine({ start: { x: tx, y: y - 2 }, end: { x: tx, y: y - 5 }, thickness: 0.6, color: C.rule });
+          draw(ts, tx - tw(ts, 7.5, F) / 2, y - 14, 7.5, F, C.ink2);
+        }
+        draw('sc/ha (barra = mínimo a máximo; ponto = central)', ax0, y - 26, 7.5, F, C.ink2);
+        y -= 40;
+
+        estPremissas(est, ['Padrão fazenda', tTeste]).concat([
+          'Grãos por planta (total de grãos ÷ plantas amostradas): ' + [['padrão', PA], [tTeste, PB]].map(function (l) { return l[0] + ' ' + (l[1].gpp != null ? fmtDec(l[1].gpp, 1) : '—'); }).join(' · ') + '.'
+        ]).forEach(function (ln) {
+          wrap(ln, 8, F, CW).forEach(function (w) { ensure(12); draw(w, M, y, 8, F, C.ink2); y -= 11; });
+        });
+        ensure(26);
+        draw(ellipsis('PMG com base no valor informado pela obtentora da cultivar' + (info.cultivar ? ' ' + info.cultivar : '') + ' (empresa de sementes).', 8, F, CW), M, y - 3, 8, F, C.ink2);
+        y -= 12;
+        draw('Estimativa teórica a partir dos componentes de produção; não substitui a colheita da parcela.', M, y - 3, 8, FB, C.ink2);
+        y -= 28;
       }
     }
 
@@ -1912,12 +2170,111 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       }
       prodOpen = false; distOpen = false; prodLast = { padrao: {}, teste: {} };
       ['padrao', 'teste'].forEach(function (l) { PCAMPOS.forEach(function (c) { prodIn[l][c].value = ''; }); });
+      estOpen = false; estLast = {};
+      Object.keys(estIn).forEach(function (g) { Object.keys(estIn[g]).forEach(function (k) { estIn[g][k].value = ''; }); });
       showProd(); updProd(); edited = true; saver.push(vals(), 0);
     } }, icon('close', 20));
+    /* produtividade estimada (opcional): espaçamento, plantas por metro e PMG, com variação ± */
+    var estOpen = false, estComum = true, estLast = {}, nomeT = 'Teste';
+    var estIn = { g: {}, c: {}, padrao: {}, teste: {} };
+    var estErr = h('p', { class: 'err', hidden: true }, 'Use números maiores que zero, por exemplo 0,50 ou 180.');
+    function estInput(grp, campo, rotulo, ph) {
+      var id = 'est-' + grp + '-' + campo;
+      var inp = h('input', { id: id, class: 'input mono bio-in', inputmode: 'decimal', autocomplete: 'off', maxlength: '8', placeholder: ph });
+      estIn[grp][campo] = inp;
+      inp.addEventListener('input', function () { var r = updProd(); if (r.ok) { edited = true; saver.push(vals(), 900); } });
+      inp.addEventListener('blur', function () { saver.flush(); });
+      return h('div', { class: 'field' }, h('label', { for: id }, rotulo), inp);
+    }
+    var estEspField = estInput('g', 'esp', 'Espaçamento entre linhas (m)', 'Ex.: 0,50');
+    var estGrpTitles = {}, estGroups = {};
+    ['c', 'padrao', 'teste'].forEach(function (grp) {
+      estGrpTitles[grp] = h('span', { class: 'flabel' }, grp === 'c' ? 'Os dois tratamentos' : grp === 'padrao' ? 'Padrão fazenda' : 'Teste');
+      estGroups[grp] = h('div', { class: 'bio-var' }, estGrpTitles[grp],
+        h('div', { class: 'pair' }, estInput(grp, 'sm', 'Plantas por metro', 'Ex.: 12'), estInput(grp, 'smVar', '± variação (pl/m)', 'Ex.: 1')),
+        h('div', { class: 'pair' }, estInput(grp, 'pmg', 'PMG (g)', 'Ex.: 180'), estInput(grp, 'pmgVar', '± variação (g)', 'Ex.: 10')));
+    });
+    var estChk = h('input', { type: 'checkbox', id: 'est-comum', checked: true });
+    estChk.addEventListener('change', function () {
+      estComum = estChk.checked;
+      /* copia os valores já digitados para o modo escolhido */
+      ['sm', 'smVar', 'pmg', 'pmgVar'].forEach(function (k) {
+        if (estComum) { if (!estIn.c[k].value.trim() && estIn.padrao[k].value.trim()) estIn.c[k].value = estIn.padrao[k].value; }
+        else ['padrao', 'teste'].forEach(function (l) { if (!estIn[l][k].value.trim()) estIn[l][k].value = estIn.c[k].value; });
+      });
+      var r = updProd(); if (r.ok) { edited = true; saver.push(vals(), 0); }
+    });
+    var estRes = h('div', { class: 'est-res', 'aria-live': 'polite' });
+    var btnEst = h('button', { type: 'button', class: 'add-opt', onclick: function () {
+      estOpen = true; updProd(); edited = true; saver.push(vals(), 0); estIn.g.esp.focus();
+    } }, icon('plus', 20), 'Estimar produtividade (opcional)');
+    var btnEstX = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remover a produtividade estimada', onclick: function () {
+      estOpen = false; estLast = {};
+      Object.keys(estIn).forEach(function (g) { Object.keys(estIn[g]).forEach(function (k) { estIn[g][k].value = ''; }); });
+      updProd(); edited = true; saver.push(vals(), 0);
+    } }, icon('close', 20));
+    var estWrap = h('div', { class: 'field est-wrap', hidden: true },
+      h('div', { class: 'sec-h' }, h('span', { class: 'flabel' }, 'Produtividade estimada'), btnEstX),
+      h('p', { class: 'hint' }, 'Usa os grãos por planta (total de grãos ÷ plantas avaliadas), as plantas por metro, o espaçamento e o PMG. A variação (±) gera os cenários mínimo e máximo.'),
+      estEspField,
+      h('label', { class: 'check-row', for: 'est-comum' }, estChk,
+        h('span', null, h('b', null, 'Mesmos valores para os dois tratamentos'), h('small', null, 'Desmarque para informar plantas por metro e PMG de cada tratamento.'))),
+      estGroups.c, estGroups.padrao, estGroups.teste,
+      h('p', { class: 'hint aviso-pmg' }, 'O PMG usado é o valor informado pela obtentora da cultivar (empresa de sementes).'),
+      estErr, estRes,
+      h('p', { class: 'hint' }, 'Estimativa teórica a partir dos componentes de produção; não substitui a colheita da parcela.'));
+    function estParsed() {
+      var ok = true, out = { g: {}, c: {}, padrao: {}, teste: {} };
+      Object.keys(estIn).forEach(function (grp) {
+        estLast[grp] = estLast[grp] || {};
+        Object.keys(estIn[grp]).forEach(function (k) {
+          var el = estIn[grp][k], t = el.value.trim(), n = t ? parseNum(t) : null;
+          var lim = k === 'esp' ? 5 : (k === 'pmg' || k === 'pmgVar') ? 2000 : 1000;
+          var precisaPos = k === 'esp' || k === 'sm' || k === 'pmg';
+          var bad = t !== '' && !(typeof n === 'number' && isFinite(n) && n >= 0 && n < lim && (!precisaPos || n > 0));
+          el.setAttribute('aria-invalid', bad ? 'true' : 'false');
+          if (bad) { ok = false; n = estLast[grp][k] != null ? estLast[grp][k] : null; } else estLast[grp][k] = n;
+          out[grp][k] = n;
+        });
+      });
+      return { ok: ok, dados: out };
+    }
+    function estVals() { var d = estParsed().dados; return { on: estOpen, comum: estComum, esp: d.g.esp, c: d.c, padrao: d.padrao, teste: d.teste }; }
+    function setEst(e) {
+      e = e || {};
+      estOpen = !!e.on; estComum = e.comum !== false; estChk.checked = estComum;
+      estIn.g.esp.value = fmtIn(e.esp);
+      ['c', 'padrao', 'teste'].forEach(function (grp) {
+        ['sm', 'smVar', 'pmg', 'pmgVar'].forEach(function (k) { estIn[grp][k].value = fmtIn(e[grp] && e[grp][k]); });
+      });
+      estLast = {};
+    }
+    function updEst(R) {
+      var e = estParsed();
+      estErr.hidden = e.ok;
+      estWrap.hidden = !estOpen;
+      btnEst.hidden = estOpen || !S.canWrite;
+      estGroups.c.hidden = !estComum;
+      estGroups.padrao.hidden = estGroups.teste.hidden = estComum;
+      estGrpTitles.teste.textContent = nomeT;
+      if (!estOpen) { estRes.replaceChildren(); return e; }
+      var est = { comum: estComum, esp: e.dados.g.esp, c: e.dados.c, padrao: e.dados.padrao, teste: e.dados.teste };
+      var EA = estimativaHa(R.padrao, estParams(est, 'padrao')), EB = estimativaHa(R.teste, estParams(est, 'teste'));
+      var linha = function (nome, E, r) {
+        if (!E) return h('p', { class: 'hint' }, nome + ': ' + (r.gpp == null ? 'preencha as plantas avaliadas e as vagens por nº de grãos.' : 'preencha espaçamento, plantas por metro e PMG.'));
+        return h('p', { class: 'est-line' }, h('b', null, nome + ': ' + fmtDec(E.central.sc, 1) + ' sc/ha'),
+          h('span', null, ' · mín ' + (E.min ? fmtDec(E.min.sc, 1) : '—') + ' – máx ' + fmtDec(E.max.sc, 1) + ' sc/ha'));
+      };
+      estRes.replaceChildren(linha('Padrão fazenda', EA, R.padrao), linha(nomeT, EB, R.teste),
+        EA && EB ? h('p', { class: 'hint' }, 'Diferença do teste: ' + diffTxt(EA.central.sc, EB.central.sc, 'sc/ha', 1)) : '');
+      return e;
+    }
+    var prodFrase = h('p', { class: 'frase', hidden: true });
+
     var prodWrap = h('div', { class: 'field', hidden: true },
       h('div', { class: 'sec-h' }, h('span', { class: 'flabel' }, 'Estimativa de produtividade'), btnProdX),
       h('p', { class: 'hint' }, 'Informe quantas plantas foram avaliadas e o total de vagens e de galhos de cada tratamento: o app calcula as vagens e os galhos por planta. Com as vagens por nº de grãos, calcula também grãos por vagem e por planta.'),
-      prodBlocks, btnDist, prodErr, prodDiff);
+      prodBlocks, btnDist, prodErr, prodFrase, prodDiff, btnEst, estWrap);
     function showProd() { prodWrap.hidden = !prodOpen; btnProd.hidden = prodOpen || !S.canWrite; }
     function prodParsed() {
       var dados = { padrao: {}, teste: {} }, ok = true;
@@ -1944,21 +2301,24 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       ['padrao', 'teste'].forEach(function (lado) {
         var x = R[lado] = prodResumo(r.dados[lado]);
         var partes = [];
+        if (x.graos != null) partes.push(fmtNum(x.somaDist) + ' vagens e ' + fmtNum(x.graos) + ' grãos no total');
         if (x.vpp != null) partes.push(fmtDec(x.vpp, 1) + ' vagens por planta');
         if (x.gapl != null) partes.push(fmtDec(x.gapl, 1) + ' galhos por planta');
         if (x.gpv != null) partes.push(fmtDec(x.gpv, 2) + ' grãos por vagem');
         if (x.gpp != null) partes.push(fmtDec(x.gpp, 1) + ' grãos por planta');
-        if (x.vagensTotal == null && x.somaDist) partes.push('total de vagens = soma (' + x.somaDist + ')');
         prodOut[lado].textContent = partes.join(' · ');
         prodWarn[lado].hidden = !x.difere;
-        prodWarn[lado].textContent = x.difere ? 'A soma das vagens por nº de grãos (' + x.somaDist + ') é diferente do total de vagens (' + x.vagensTotal + ').' : '';
+        prodWarn[lado].textContent = x.difere ? 'A soma das vagens por nº de grãos (' + x.somaDist + ') é diferente do total de vagens informado (' + x.vagensTotal + '). Os cálculos usam a soma das classes.' : '';
       });
       var linhas = [];
       if (R.padrao.vpp != null && R.teste.vpp != null) linhas.push('vagens por planta ' + diffTxt(R.padrao.vpp, R.teste.vpp, '', 1));
       if (R.padrao.gapl != null && R.teste.gapl != null) linhas.push('galhos por planta ' + diffTxt(R.padrao.gapl, R.teste.gapl, '', 1));
       if (R.padrao.gpp != null && R.teste.gpp != null) linhas.push('grãos por planta ' + diffTxt(R.padrao.gpp, R.teste.gpp, '', 1));
       prodDiff.textContent = linhas.length ? 'Diferença do teste: ' + linhas.join(' · ') : '';
-      return r;
+      var fr = fraseLeitura(R.padrao, R.teste, nomeT);
+      prodFrase.textContent = fr; prodFrase.hidden = !fr;
+      var e = updEst(R);
+      return { ok: r.ok && e.ok, dados: r.dados };
     }
     function setProd(pr) {
       pr = pr || {};
@@ -1970,8 +2330,9 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       });
       prodOpen = !!pr.on;
       prodLast = { padrao: {}, teste: {} };
+      setEst(pr.est);
     }
-    function prodVals() { var d = prodParsed().dados; return { on: prodOpen, padrao: d.padrao, teste: d.teste }; }
+    function prodVals() { var d = prodParsed().dados; return { on: prodOpen, padrao: d.padrao, teste: d.teste, est: estVals() }; }
 
     var form = h('section', { class: 'card' },
       h('div', { class: 'two' },
@@ -2091,13 +2452,16 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
         }
         var focoBio = BIO.some(function (v) { return document.activeElement === bioIn[v.k].padrao || document.activeElement === bioIn[v.k].teste; });
         if (!focoBio) setBio(a.bio);
-        var focoProd = ['padrao', 'teste'].some(function (l) { return PCAMPOS.some(function (c) { return document.activeElement === prodIn[l][c]; }); });
+        var focoProd = prodWrap.contains(document.activeElement) && document.activeElement !== document.body;
         if (!focoProd) setProd(a.prod);
       }
       prodTesteLbl.textContent = p.teste ? 'Teste (' + p.teste + ')' : 'Teste';
+      nomeT = p.teste || 'Teste';
       showProd();
       updProd();
       ['padrao', 'teste'].forEach(function (l) { PCAMPOS.forEach(function (c) { prodIn[l][c].disabled = !S.canWrite; }); });
+      Object.keys(estIn).forEach(function (g) { Object.keys(estIn[g]).forEach(function (k) { estIn[g][k].disabled = !S.canWrite; }); });
+      estChk.disabled = !S.canWrite; btnEstX.hidden = !S.canWrite;
       btnProdX.hidden = !S.canWrite;
       bioTesteLbls.forEach(function (l) { l.textContent = p.teste || 'Teste'; });
       showBio();

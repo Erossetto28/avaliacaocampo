@@ -204,7 +204,7 @@ h1{margin:0;font-family:var(--f-display);font-weight:800;font-stretch:112.5%;fon
 .est-res{display:grid;gap:6px}
 .est-line{margin:0;font-size:15px}
 .est-line span{color:var(--ink-2)}
-.aviso-pmg{padding:8px 10px;border-radius:9px;background:var(--warn-soft);color:var(--warn);font-weight:700}
+.aviso-pmg,.hint.aviso{padding:8px 10px;border-radius:9px;background:var(--warn-soft);color:var(--warn);font-weight:700}
 .repbox{border-left-color:var(--leaf)}
 .rep-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:4px;font-size:14px;color:var(--ink-2)}
 .rep-meta strong{color:var(--ink)}
@@ -795,11 +795,15 @@ function prodResumo(lado) {
 /* Produtividade estimada:
    plantas/ha = (plantas por metro ÷ espaçamento) × 10.000
    kg/ha = plantas/ha × grãos/planta × (PMG ÷ 1000) ÷ 1000;  sc/ha = kg/ha ÷ 60
-   Cenários: mínimo (s/m e PMG menos a variação), central e máximo (mais a variação). */
-function estParams(est, lado) {
+   Cenários: mínimo (pl/m e PMG menos a variação), central e máximo (mais a variação).
+   As plantas por metro vêm da população final da avaliação (pop); o "sm" guardado
+   na estimativa é de versões antigas e só entra quando a população final está vazia. */
+function estParams(est, lado, pop) {
   if (!est) return null;
   var src = est.comum !== false ? (est.c || {}) : (est[lado] || {});
-  return { sm: numOuNull(src.sm), smVar: numOuNull(src.smVar) || 0, pmg: numOuNull(src.pmg), pmgVar: numOuNull(src.pmgVar) || 0, esp: numOuNull(est.esp) };
+  var p = numOuNull(pop), antigo = numOuNull(src.sm);
+  var sm = p > 0 ? p : (antigo > 0 ? antigo : null);
+  return { sm: sm, smPop: p > 0, smVar: numOuNull(src.smVar) || 0, pmg: numOuNull(src.pmg), pmgVar: numOuNull(src.pmgVar) || 0, esp: numOuNull(est.esp) };
 }
 function prodHa(gpp, sm, pmg, esp) {
   if (!(gpp > 0 && sm > 0 && pmg > 0 && esp > 0)) return null;
@@ -813,17 +817,23 @@ function estimativaHa(r, p) {
   return { central: c, min: prodHa(r.gpp, p.sm - p.smVar, p.pmg - p.pmgVar, p.esp), max: prodHa(r.gpp, p.sm + p.smVar, p.pmg + p.pmgVar, p.esp) || c, params: p };
 }
 function comVar(v, dv, un) { return fmtNum(v) + (dv ? ' ± ' + fmtNum(dv) : '') + (un ? ' ' + un : ''); }
-function estPremissas(est, nomes) {
+function estPremissas(est, nomes, pops) {
+  pops = pops || [];
   var out = [], esp = numOuNull(est.esp);
-  var lin = function (q) { return comVar(q.sm, q.smVar, 'plantas/m') + ' · PMG ' + comVar(q.pmg, q.pmgVar, 'g'); };
   var esps = esp ? 'espaçamento ' + fmtDec(esp, 2) + ' m' : 'espaçamento não informado';
-  if (est.comum !== false) {
-    var q = estParams(est, 'padrao');
-    out.push('Premissas: ' + (q.sm && q.pmg ? lin(q) + ' · ' : '') + esps + (q.sm && esp ? ' (' + fmtNum(Math.round(q.sm / esp * 10000)) + ' plantas/ha)' : '') + '.');
-  } else {
+  var Q = [estParams(est, 'padrao', pops[0]), estParams(est, 'teste', pops[1])];
+  var pmgTxt = function (q) { return 'PMG ' + comVar(q.pmg, q.pmgVar, 'g'); };
+  if (est.comum !== false) out.push('Premissas: ' + esps + (Q[0].pmg ? ' · ' + pmgTxt(Q[0]) : '') + '.');
+  else {
     out.push('Premissas: ' + esps + '.');
-    [['padrao', nomes[0]], ['teste', nomes[1]]].forEach(function (l) { var q = estParams(est, l[0]); if (q.sm && q.pmg) out.push(l[1] + ': ' + lin(q) + '.'); });
+    Q.forEach(function (q, i) { if (q.pmg) out.push(nomes[i] + ': ' + pmgTxt(q) + '.'); });
   }
+  var pl = [];
+  Q.forEach(function (q, i) {
+    if (q.sm) pl.push(nomes[i] + ' ' + comVar(q.sm, q.smVar, 'plantas/m') + (esp ? ' (' + fmtNum(Math.round(q.sm / esp * 10000)) + ' plantas/ha)' : ''));
+  });
+  var daPop = Q.every(function (q) { return !q.sm || q.smPop; });
+  if (pl.length) out.push('Plantas por metro' + (daPop ? ' (população final)' : '') + ': ' + pl.join(' · ') + '.');
   return out;
 }
 /* "1, 2 e 3" */
@@ -1227,12 +1237,19 @@ async function buildReportPdf(L, info, opts) {
       var temDistAlgum = !!(PA.dist || PB.dist);
       var porPl = PA.plantas > 0 && PB.plantas > 0 && PA.plantas !== PB.plantas;
       var cw2 = (CW - 12) / 2;
-      var legenda = function () {
+      /* nota: texto opcional à direita da legenda (desce para a linha de baixo se não couber) */
+      var legenda = function (nota) {
         page.drawRectangle({ x: M, y: y - 9, width: 9, height: 9, color: C_PAD });
         draw('Padrão fazenda', M + 14, y - 8, 8.5, FB, C.ink);
         var lx2 = M + 14 + tw('Padrão fazenda', 8.5, FB) + 18;
         page.drawRectangle({ x: lx2, y: y - 9, width: 9, height: 9, color: C_TES });
-        draw([info.teste, info.dose].filter(Boolean).join(' ') || 'Teste', lx2 + 14, y - 8, 8.5, FB, C.ink);
+        var nomeLeg = [info.teste, info.dose].filter(Boolean).join(' ') || 'Teste';
+        draw(nomeLeg, lx2 + 14, y - 8, 8.5, FB, C.ink);
+        if (nota) {
+          var nw = tw(nota, 8.5, FB);
+          if (lx2 + 14 + tw(nomeLeg, 8.5, FB) + 24 + nw <= M + CW) draw(nota, M + CW - nw, y - 8, 8.5, FB, C.ink2);
+          else { y -= 14; draw(ellipsis(nota, 8.5, FB, CW), M, y - 8, 8.5, FB, C.ink2); }
+        }
         y -= 22;
       };
       var selo = function (x, top, w, txt) {
@@ -1392,11 +1409,12 @@ async function buildReportPdf(L, info, opts) {
 
       /* 6. produtividade estimada (opcional) */
       var est = prod.est && prod.est.on ? prod.est : null;
-      var EA = est ? estimativaHa(PA, estParams(est, 'padrao')) : null, EB = est ? estimativaHa(PB, estParams(est, 'teste')) : null;
+      var EA = est ? estimativaHa(PA, estParams(est, 'padrao', ev.popPadrao)) : null, EB = est ? estimativaHa(PB, estParams(est, 'teste', ev.popTeste)) : null;
       if (EA || EB) {
         var ch3 = 96;
-        label('Produtividade estimada', 16, 30 + ch3 + 90);
-        legenda();
+        label('Produtividade estimada', 16, 30 + ch3 + 104);
+        var espE = numOuNull(est.esp);
+        legenda(espE ? 'Valores para o espaçamento de ' + fmtDec(espE, 2) + ' m entre linhas' : '');
         [['Padrão fazenda', EA, C_PAD], [tTeste, EB, C_TES]].forEach(function (s, k) {
           var x = M + k * (cw2 + 12), top = y, E = s[1], bw2 = 0;
           rrect(x, top, cw2, ch3, 7, { color: C.white, borderColor: C.rule, borderWidth: 0.8 });
@@ -1442,7 +1460,7 @@ async function buildReportPdf(L, info, opts) {
         draw('sc/ha (barra = mínimo a máximo; ponto = central)', ax0, y - 26, 7.5, F, C.ink2);
         y -= 40;
 
-        estPremissas(est, ['Padrão fazenda', tTeste]).concat([
+        estPremissas(est, ['Padrão fazenda', tTeste], [ev.popPadrao, ev.popTeste]).concat([
           'Grãos por planta (total de grãos ÷ plantas amostradas): ' + [['padrão', PA], [tTeste, PB]].map(function (l) { return l[0] + ' ' + (l[1].gpp != null ? fmtDec(l[1].gpp, 1) : '—'); }).join(' · ') + '.'
         ]).forEach(function (ln) {
           wrap(ln, 8, F, CW).forEach(function (w) { ensure(12); draw(w, M, y, 8, F, C.ink2); y -= 11; });
@@ -2028,7 +2046,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     var popOpen = false;
     var btnPop = h('button', { type: 'button', class: 'add-opt', onclick: function () { popOpen = true; showPop(); popPadrao.focus(); } }, icon('plus', 20), 'Adicionar população final (plantas/m)');
     var btnPopX = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remover população final', onclick: function () {
-      popOpen = false; popPadrao.value = ''; popTeste.value = ''; popErr.hidden = true; showPop(); edited = true; saver.push(vals(), 0);
+      popOpen = false; popPadrao.value = ''; popTeste.value = ''; popErr.hidden = true; showPop(); updProd(); edited = true; saver.push(vals(), 0);
     } }, icon('close', 20));
     var popWrap = h('div', { class: 'field', hidden: true },
       h('div', { class: 'sec-h' }, h('span', { class: 'flabel' }, 'População final (plantas/m)'), btnPopX),
@@ -2170,7 +2188,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       }
       prodOpen = false; distOpen = false; prodLast = { padrao: {}, teste: {} };
       ['padrao', 'teste'].forEach(function (l) { PCAMPOS.forEach(function (c) { prodIn[l][c].value = ''; }); });
-      estOpen = false; estLast = {};
+      estOpen = false; estLast = {}; estSmAntigo = {};
       Object.keys(estIn).forEach(function (g) { Object.keys(estIn[g]).forEach(function (k) { estIn[g][k].value = ''; }); });
       showProd(); updProd(); edited = true; saver.push(vals(), 0);
     } }, icon('close', 20));
@@ -2191,14 +2209,22 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     ['c', 'padrao', 'teste'].forEach(function (grp) {
       estGrpTitles[grp] = h('span', { class: 'flabel' }, grp === 'c' ? 'Os dois tratamentos' : grp === 'padrao' ? 'Padrão fazenda' : 'Teste');
       estGroups[grp] = h('div', { class: 'bio-var' }, estGrpTitles[grp],
-        h('div', { class: 'pair' }, estInput(grp, 'sm', 'Plantas por metro', 'Ex.: 12'), estInput(grp, 'smVar', '± variação (pl/m)', 'Ex.: 1')),
-        h('div', { class: 'pair' }, estInput(grp, 'pmg', 'PMG (g)', 'Ex.: 180'), estInput(grp, 'pmgVar', '± variação (g)', 'Ex.: 10')));
+        h('div', { class: 'pair' }, estInput(grp, 'pmg', 'PMG (g)', 'Ex.: 180'), estInput(grp, 'pmgVar', '± variação (g)', 'Ex.: 10')),
+        h('div', { class: 'pair' }, estInput(grp, 'smVar', '± variação plantas/m', 'Ex.: 1'), h('div')));
     });
+    /* plantas por metro: vêm da população final do início da avaliação */
+    var estPopTxt = h('p', { class: 'hint' });
+    var btnEstPop = h('button', { type: 'button', class: 'add-opt', hidden: true, onclick: function () {
+      popOpen = true; showPop(); (popNum(popPadrao) == null ? popPadrao : popTeste).focus();
+    } }, icon('plus', 20), 'Preencher população final (plantas/m)');
+    /* "sm" salvo por versões antigas da estimativa: mantido só como reserva */
+    var estSmAntigo = {};
+    function comAntigo(o, grp) { var v = estSmAntigo[grp]; return typeof v === 'number' ? Object.assign({ sm: v }, o) : o; }
     var estChk = h('input', { type: 'checkbox', id: 'est-comum', checked: true });
     estChk.addEventListener('change', function () {
       estComum = estChk.checked;
       /* copia os valores já digitados para o modo escolhido */
-      ['sm', 'smVar', 'pmg', 'pmgVar'].forEach(function (k) {
+      ['smVar', 'pmg', 'pmgVar'].forEach(function (k) {
         if (estComum) { if (!estIn.c[k].value.trim() && estIn.padrao[k].value.trim()) estIn.c[k].value = estIn.padrao[k].value; }
         else ['padrao', 'teste'].forEach(function (l) { if (!estIn[l][k].value.trim()) estIn[l][k].value = estIn.c[k].value; });
       });
@@ -2209,16 +2235,16 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       estOpen = true; updProd(); edited = true; saver.push(vals(), 0); estIn.g.esp.focus();
     } }, icon('plus', 20), 'Estimar produtividade (opcional)');
     var btnEstX = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remover a produtividade estimada', onclick: function () {
-      estOpen = false; estLast = {};
+      estOpen = false; estLast = {}; estSmAntigo = {};
       Object.keys(estIn).forEach(function (g) { Object.keys(estIn[g]).forEach(function (k) { estIn[g][k].value = ''; }); });
       updProd(); edited = true; saver.push(vals(), 0);
     } }, icon('close', 20));
     var estWrap = h('div', { class: 'field est-wrap', hidden: true },
       h('div', { class: 'sec-h' }, h('span', { class: 'flabel' }, 'Produtividade estimada'), btnEstX),
-      h('p', { class: 'hint' }, 'Usa os grãos por planta (total de grãos ÷ plantas avaliadas), as plantas por metro, o espaçamento e o PMG. A variação (±) gera os cenários mínimo e máximo.'),
-      estEspField,
+      h('p', { class: 'hint' }, 'Usa os grãos por planta (total de grãos ÷ plantas avaliadas), as plantas por metro da população final, o espaçamento e o PMG. A variação (±) gera os cenários mínimo e máximo.'),
+      estEspField, estPopTxt, btnEstPop,
       h('label', { class: 'check-row', for: 'est-comum' }, estChk,
-        h('span', null, h('b', null, 'Mesmos valores para os dois tratamentos'), h('small', null, 'Desmarque para informar plantas por metro e PMG de cada tratamento.'))),
+        h('span', null, h('b', null, 'Mesmo PMG para os dois tratamentos'), h('small', null, 'Desmarque para informar o PMG de cada tratamento.'))),
       estGroups.c, estGroups.padrao, estGroups.teste,
       h('p', { class: 'hint aviso-pmg' }, 'O PMG usado é o valor informado pela obtentora da cultivar (empresa de sementes).'),
       estErr, estRes,
@@ -2239,13 +2265,19 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       });
       return { ok: ok, dados: out };
     }
-    function estVals() { var d = estParsed().dados; return { on: estOpen, comum: estComum, esp: d.g.esp, c: d.c, padrao: d.padrao, teste: d.teste }; }
+    function estVals() {
+      var d = estParsed().dados;
+      return { on: estOpen, comum: estComum, esp: d.g.esp, c: comAntigo(d.c, 'c'), padrao: comAntigo(d.padrao, 'padrao'), teste: comAntigo(d.teste, 'teste') };
+    }
     function setEst(e) {
       e = e || {};
       estOpen = !!e.on; estComum = e.comum !== false; estChk.checked = estComum;
       estIn.g.esp.value = fmtIn(e.esp);
+      estSmAntigo = {};
       ['c', 'padrao', 'teste'].forEach(function (grp) {
-        ['sm', 'smVar', 'pmg', 'pmgVar'].forEach(function (k) { estIn[grp][k].value = fmtIn(e[grp] && e[grp][k]); });
+        ['smVar', 'pmg', 'pmgVar'].forEach(function (k) { estIn[grp][k].value = fmtIn(e[grp] && e[grp][k]); });
+        var sm = e[grp] && e[grp].sm;
+        if (typeof sm === 'number' && sm > 0) estSmAntigo[grp] = sm;
       });
       estLast = {};
     }
@@ -2257,15 +2289,27 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       estGroups.c.hidden = !estComum;
       estGroups.padrao.hidden = estGroups.teste.hidden = estComum;
       estGrpTitles.teste.textContent = nomeT;
-      if (!estOpen) { estRes.replaceChildren(); return e; }
-      var est = { comum: estComum, esp: e.dados.g.esp, c: e.dados.c, padrao: e.dados.padrao, teste: e.dados.teste };
-      var EA = estimativaHa(R.padrao, estParams(est, 'padrao')), EB = estimativaHa(R.teste, estParams(est, 'teste'));
-      var linha = function (nome, E, r) {
-        if (!E) return h('p', { class: 'hint' }, nome + ': ' + (r.gpp == null ? 'preencha as plantas avaliadas e as vagens por nº de grãos.' : 'preencha espaçamento, plantas por metro e PMG.'));
+      if (!estOpen) { estRes.replaceChildren(); btnEstPop.hidden = true; return e; }
+      var est = { comum: estComum, esp: e.dados.g.esp, c: comAntigo(e.dados.c, 'c'), padrao: comAntigo(e.dados.padrao, 'padrao'), teste: comAntigo(e.dados.teste, 'teste') };
+      var QA = estParams(est, 'padrao', popNum(popPadrao)), QB = estParams(est, 'teste', popNum(popTeste));
+      var lados = [['Padrão fazenda', QA], [nomeT, QB]];
+      var faltam = lados.filter(function (l) { return !l[1].sm; }).map(function (l) { return l[0]; });
+      var temSm = lados.filter(function (l) { return l[1].sm; }).map(function (l) {
+        return l[0] + ' ' + fmtNum(l[1].sm) + (l[1].smPop ? '' : ' (valor antigo da estimativa)');
+      });
+      estPopTxt.classList.toggle('aviso', faltam.length > 0);
+      var soPop = lados.every(function (l) { return !l[1].sm || l[1].smPop; });
+      estPopTxt.textContent = (temSm.length ? 'Plantas por metro' + (soPop ? ' (população final)' : '') + ': ' + temSm.join(' · ') + '. ' : '') +
+        (faltam.length ? 'Falta a população final (plantas/m) de ' + listaPt(faltam) + ', no início da avaliação.' : '');
+      btnEstPop.hidden = !faltam.length || !S.canWrite;
+      var EA = estimativaHa(R.padrao, QA), EB = estimativaHa(R.teste, QB);
+      var linha = function (nome, E, r, q) {
+        if (!E) return h('p', { class: 'hint' }, nome + ': ' + (r.gpp == null ? 'preencha as plantas avaliadas e as vagens por nº de grãos.' : !q.sm ? 'falta a população final (plantas/m).' : 'preencha espaçamento e PMG.'));
         return h('p', { class: 'est-line' }, h('b', null, nome + ': ' + fmtDec(E.central.sc, 1) + ' sc/ha'),
           h('span', null, ' · mín ' + (E.min ? fmtDec(E.min.sc, 1) : '—') + ' – máx ' + fmtDec(E.max.sc, 1) + ' sc/ha'));
       };
-      estRes.replaceChildren(linha('Padrão fazenda', EA, R.padrao), linha(nomeT, EB, R.teste),
+      estRes.replaceChildren(linha('Padrão fazenda', EA, R.padrao, QA), linha(nomeT, EB, R.teste, QB),
+        (EA || EB) && est.esp ? h('p', { class: 'hint' }, 'Valores para o espaçamento de ' + fmtDec(est.esp, 2) + ' m entre linhas.') : '',
         EA && EB ? h('p', { class: 'hint' }, 'Diferença do teste: ' + diffTxt(EA.central.sc, EB.central.sc, 'sc/ha', 1)) : '');
       return e;
     }
@@ -2372,7 +2416,7 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     }
     [popPadrao, popTeste].forEach(function (el) {
       el.addEventListener('input', function () {
-        updPop();
+        updPop(); updProd();
         var ok = popValido(popPadrao) && popValido(popTeste);
         popErr.hidden = ok;
         el.setAttribute('aria-invalid', popValido(el) ? 'false' : 'true');

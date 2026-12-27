@@ -402,16 +402,21 @@ button.cal-dn:hover i,button.cal-dn:focus-visible i{opacity:1}
 .cal-vazio{color:var(--ink-2);padding:16px 0;margin:0}
 @media (max-width:600px){.cal-sem,.cal-grade{display:none}.cal-agenda{display:block}}
 .cal-semdata,.cal-gm{display:grid;gap:10px;margin-top:30px}
+.cal-ocultas .cchip{opacity:.72}
 .cal-gm .hint{max-width:680px}
 .cal-semlista{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .cal-semlista .cchip{margin:0;padding:9px 12px}
-.gm-list{display:grid;max-width:680px;border-top:1px solid var(--rule);background:var(--sheet);border-radius:0 0 12px 12px}
-.gm-row{display:grid;grid-template-columns:minmax(0,1fr) 86px 96px;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid var(--rule)}
-.gm-row.falta .gm-nome small{color:var(--warn);font-weight:700}
-.gm-nome{font-weight:700;overflow-wrap:anywhere}
-.gm-nome small{display:block;font-weight:400;font-size:13px;color:var(--ink-2)}
-.gm-in{min-height:44px;text-align:center;padding:0 6px}
-.gm-ciclo{font-size:14px;color:var(--ink-2)}
+.gm-chips{display:flex;flex-wrap:wrap;gap:8px}
+.gm-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:5px 6px 5px 14px;border:1.5px solid var(--rule);border-radius:999px;background:var(--sheet);color:var(--ink);font:inherit;text-align:left}
+button.gm-chip{cursor:pointer}
+button.gm-chip:hover{border-color:var(--leaf)}
+.gm-cn{font-weight:700;font-size:15px}
+.gm-cv{font-size:15px;padding:4px 10px;border-radius:999px;background:var(--leaf-soft);color:var(--leaf-hi)}
+.gm-chip.falta{border-style:dashed;border-color:var(--warn)}
+.gm-chip.falta .gm-cv{background:var(--warn-soft);color:var(--warn);font-size:13px;font-weight:700}
+.gm-chip.editando{border-color:var(--leaf)}
+.gm-ed{width:5.5ch;min-height:32px;padding:0 6px;border:1.5px solid var(--leaf);border-radius:999px;background:var(--field);color:var(--ink);font-size:15px;text-align:center}
+.gm-ed:focus{outline:3px solid var(--focus-soft);outline-offset:1px}
 .calc-box{padding:12px 14px;border-radius:11px;background:var(--sheet-2);border:1px solid var(--rule);font-size:15.5px;line-height:1.5}
 #cp-texto{min-height:200px}
 </style>
@@ -581,6 +586,7 @@ button.cal-dn:hover i,button.cal-dn:focus-visible i{opacity:1}
       </div>
     </div>
     <label class="check-row"><input type="checkbox" id="ch-colhida"><span><b>Área já colhida</b><small>Fica riscada no calendário.</small></span></label>
+    <label class="check-row"><input type="checkbox" id="ch-visivel"><span><b>Mostrar esta área no calendário</b><small>Desmarcado, a área sai do calendário, do PDF e da lista copiada. Continua nas pastas e avaliações.</small></span></label>
     <p class="err" id="e-colh" hidden></p>
     <div class="sheet-actions"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn btn-primary" id="ch-ok">Salvar</button></div>
     <a class="link-btn" id="ch-abrir" href="#inicio">Abrir a pasta do produtor</a>
@@ -3451,14 +3457,14 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     var gm = gmDe(p.cultivar), c = p.colheita || {};
     var calc = gm && isISODate(p.dataPlantio) ? addDiasISO(p.dataPlantio, cicloGM(gm)) : '';
     var ov = isISODate(c.data) ? c.data : '';
-    return { gm: gm, ciclo: gm ? cicloGM(gm) : null, calc: calc, data: ov || calc, ajustada: !!ov && ov !== calc, colhida: !!c.colhida };
+    return { gm: gm, ciclo: gm ? cicloGM(gm) : null, calc: calc, data: ov || calc, ajustada: !!ov && ov !== calc, colhida: !!c.colhida, oculta: !!c.oculta };
   }
   function itensCal() {
     var out = [];
     S.produtores.forEach(function (p, id) {
       var c = colheitaDe(p);
       out.push({ kind: 'colheita', id: id, nome: p.nome || 'Sem nome', cultivar: clean(p.cultivar), teste: p.teste || '', consultor: clean(p.consultor),
-        plantio: p.dataPlantio || '', data: c.data, calc: c.calc, gm: c.gm, ciclo: c.ciclo, ajustada: c.ajustada, feito: c.colhida, est: !!estimativaFeita(p), enc: !!p.encerrado });
+        plantio: p.dataPlantio || '', data: c.data, calc: c.calc, gm: c.gm, ciclo: c.ciclo, ajustada: c.ajustada, feito: c.colhida, oculta: c.oculta, est: !!estimativaFeita(p), enc: !!p.encerrado });
     });
     S.agenda.forEach(function (e) {
       var p = e.produtorId ? S.produtores.get(e.produtorId) : null;
@@ -3468,11 +3474,12 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     return out;
   }
   function ordCal(a, b) { return (a.data || '9').localeCompare(b.data || '9') || RK[a.kind] - RK[b.kind] || byName(String(a.nome || a.area || ''), String(b.nome || b.area || '')); }
-  function filtradosCal() { var f = S.cal.filtro; return itensCal().filter(function (i) { return !f || i.consultor === f; }); }
+  function filtradosCal() { var f = S.cal.filtro; return itensCal().filter(function (i) { return !i.oculta && (!f || i.consultor === f); }); }
+  function ocultasCal() { var f = S.cal.filtro; return itensCal().filter(function (i) { return i.oculta && (!f || i.consultor === f); }).sort(function (a, b) { return byName(a.nome, b.nome); }); }
   function doMesCal(list) { var pre = S.cal.ano + '-' + pad2(S.cal.mes + 1) + '-'; return list.filter(function (i) { return i.data && i.data.indexOf(pre) === 0; }).sort(ordCal); }
   function mesInicial() {
     var hoje = todayISO(), ini = hoje.slice(0, 8) + '01';
-    var datas = itensCal().filter(function (i) { return i.data >= ini && !i.feito; }).map(function (i) { return i.data; }).sort();
+    var datas = itensCal().filter(function (i) { return !i.oculta && i.data >= ini && !i.feito; }).map(function (i) { return i.data; }).sort();
     var base = datas[0] || hoje;
     S.cal.ano = +base.slice(0, 4); S.cal.mes = +base.slice(5, 7) - 1;
   }
@@ -3538,23 +3545,40 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     });
     var keys = Array.from(grupos.keys()).sort(function (a, b) { return byName(grupos.get(a).nome, grupos.get(b).nome); });
     var pode = S.canWrite && !!S.db;
-    var rows = keys.map(function (k) {
-      var g = grupos.get(k), gm = gmDe(g.nome), salvo = numGM(S.gmSalvo[k]), padrao = GM_PADRAO[k] || null;
-      var inp = h('input', { class: 'input mono gm-in', id: 'gm-' + k, inputmode: 'decimal', maxlength: '4', placeholder: '—',
-        'aria-label': 'GM da cultivar ' + g.nome, disabled: !pode });
-      inp.value = gm ? fmtGM(gm) : '';
-      inp.addEventListener('change', function () { salvarGM(k, inp.value, inp); });
-      var nota = g.n + (g.n > 1 ? ' áreas' : ' área') + (!gm ? ' · informe o GM' : salvo && salvo !== padrao ? ' · alterado no app' : '');
-      return h('div', { class: 'gm-row' + (!gm ? ' falta' : '') },
-        h('span', { class: 'gm-nome' }, g.nome, h('small', null, nota)),
-        inp,
-        h('span', { class: 'mono gm-ciclo' }, gm ? '= ' + cicloGM(gm) + ' dias' : 'sem GM'));
-    });
+    var chips = keys.map(function (k) { return gmChip(k, grupos.get(k), pode); });
     return [
       h('h2', { class: 'sec-t' }, 'GM das cultivares'),
-      h('p', { class: 'hint' }, 'Data prevista de colheita = data de plantio + GM × 14 dias (Médio Norte de MT). Mude o GM aqui e todas as áreas dessa cultivar são recalculadas.'),
-      rows.length ? h('div', { class: 'gm-list' }, rows) : h('p', { class: 'hint' }, 'Nenhuma cultivar cadastrada ainda.')
+      h('p', { class: 'hint' }, 'Colheita = plantio + GM × 14 dias.' + (pode ? ' Toque numa cultivar para mudar o GM; todas as áreas dela são recalculadas.' : '')),
+      chips.length ? h('div', { class: 'gm-chips' }, chips) : h('p', { class: 'hint' }, 'Nenhuma cultivar cadastrada ainda.')
     ];
+  }
+  function gmChip(k, g, pode) {
+    var gm = gmDe(g.nome), salvo = numGM(S.gmSalvo[k]), padrao = GM_PADRAO[k] || null;
+    var info = g.n + (g.n > 1 ? ' áreas' : ' área') + (gm ? ' · ciclo de ' + cicloGM(gm) + ' dias' : ' · sem GM') + (salvo && salvo !== padrao ? ' · alterado no app' : '');
+    var conteudo = [h('span', { class: 'gm-cn' }, g.nome), h('span', { class: 'gm-cv' + (gm ? ' mono' : '') }, gm ? fmtGM(gm) : 'informe o GM')];
+    var cls = 'gm-chip' + (!gm ? ' falta' : '');
+    if (!pode) return h('span', { class: cls, title: info }, conteudo);
+    var b = h('button', { type: 'button', class: cls, title: info, 'aria-label': g.nome + ', ' + (gm ? 'GM ' + fmtGM(gm) : 'sem GM') + ', ' + info + '. Toque para mudar.' }, conteudo);
+    b.addEventListener('click', function () {
+      var inp = h('input', { class: 'gm-ed mono', inputmode: 'decimal', maxlength: '4', placeholder: '8.0', autocomplete: 'off', 'aria-label': 'GM da cultivar ' + g.nome });
+      inp.value = gm ? fmtGM(gm) : '';
+      var box = h('span', { class: cls + ' editando' }, h('span', { class: 'gm-cn' }, g.nome), inp);
+      b.replaceWith(box);
+      inp.focus(); inp.select();
+      var fim = false;
+      async function sair(salvar) {
+        if (fim) return; fim = true;
+        if (salvar && inp.value.trim() !== (gm ? fmtGM(gm) : '')) await salvarGM(k, inp.value, inp);
+        if (document.activeElement === inp) inp.blur();
+        render();
+      }
+      inp.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); sair(true); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); sair(false); }
+      });
+      inp.addEventListener('blur', function () { sair(true); });
+    });
+    return b;
   }
   async function gravarGM(k, g) {
     var map = Object.assign({}, S.gmSalvo);
@@ -3595,11 +3619,12 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     var grade = h('div', { class: 'cal-grade' });
     var agenda = h('div', { class: 'cal-agenda' });
     var semData = h('section', { class: 'cal-semdata', hidden: true });
+    var ocultasSec = h('section', { class: 'cal-semdata cal-ocultas', hidden: true });
     var gmSec = h('section', { class: 'cal-gm' });
     view.append(brandEl(), abas('cal'),
       h('header', { class: 'top' }, h('div', { class: 'eyebrow' }, 'Avaliação agronômica de campo'), h('h1', null, 'Calendário de colheitas')),
       h('div', { class: 'cal-nav' }, mesT, h('span', { class: 'cal-setas' }, prev, next)),
-      resumo, h('div', { class: 'cal-tools' }, filtro, copiar), falta, legenda, sem, grade, agenda, semData, gmSec);
+      resumo, h('div', { class: 'cal-tools' }, filtro, copiar), falta, legenda, sem, grade, agenda, semData, ocultasSec, gmSec);
     var btnAdd = h('button', { type: 'button', class: 'btn btn-primary', onclick: function () { openAg(null, ''); } }, icon('plus', 22), 'Avaliação ou lembrete');
     var btnPdf = h('button', { type: 'button', class: 'btn', onclick: function () { salvarPdfMes(btnPdf); } }, icon('file', 20), 'PDF de 2 meses');
     setBar([btnAdd, btnPdf]);
@@ -3666,6 +3691,12 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
         h('h2', { class: 'sec-t' }, 'Sem data definida (' + semd.length + ')'),
         h('p', { class: 'hint' }, 'Áreas sem GM da cultivar ou sem data de plantio, e itens sem data. Toque para completar.'),
         h('div', { class: 'cal-semlista' }, semd.map(calChip)));
+      var ocl = ocultasCal();
+      ocultasSec.hidden = !ocl.length;
+      ocultasSec.replaceChildren(
+        h('h2', { class: 'sec-t' }, 'Fora do calendário (' + ocl.length + ')'),
+        h('p', { class: 'hint' }, 'Áreas que você tirou do calendário. Continuam nas pastas e avaliações. Para voltar a mostrar, toque na área e marque "Mostrar esta área no calendário".'),
+        h('div', { class: 'cal-semlista' }, ocl.map(calChip)));
       if (!gmSec.contains(document.activeElement)) gmSec.replaceChildren.apply(gmSec, gmTabela());
     }
     return { update: upd };
@@ -3684,13 +3715,14 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     $('#ch-gm').value = c.gm ? fmtGM(c.gm) : '';
     $('#ch-data').value = c.data || '';
     $('#ch-colhida').checked = c.colhida;
+    $('#ch-visivel').checked = !c.oculta;
     $('#e-colh').hidden = true;
     $('#ch-abrir').href = '#p-' + pid;
     var est = estimativaFeita(p);
     $('#ch-est').replaceChildren(est
       ? h('span', { class: 'due due-prod' }, icon('check', 16), 'Estimativa de produtividade feita na ' + ordCurto(est.idx) + ' avaliação')
       : h('span', { class: 'due due-janela' }, h('span', { class: 'dot' }), 'Ainda sem estimativa de produtividade'));
-    ['#ch-gm', '#ch-data', '#ch-colhida'].forEach(function (s) { $(s).disabled = ro; });
+    ['#ch-gm', '#ch-data', '#ch-colhida', '#ch-visivel'].forEach(function (s) { $(s).disabled = ro; });
     $('#ch-ok').hidden = ro;
     chCalc();
     $('#dlg-colh').showModal();
@@ -3725,9 +3757,10 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
       if (k && gm !== gmDe(p.cultivar)) await gravarGM(k, gm);
       var calc = gm && isISODate(p.dataPlantio) ? addDiasISO(p.dataPlantio, cicloGM(gm)) : '';
       var dv = $('#ch-data').value, ov = isISODate(dv) && dv !== calc ? dv : null;
-      await dbw(function () { return prodRef(CH.pid).update({ colheita: { data: ov, colhida: $('#ch-colhida').checked } }); });
+      var oculta = !$('#ch-visivel').checked, eraOculta = !!(p.colheita && p.colheita.oculta);
+      await dbw(function () { return prodRef(CH.pid).update({ colheita: { data: ov, colhida: $('#ch-colhida').checked, oculta: oculta } }); });
       $('#dlg-colh').close();
-      toast('Colheita salva');
+      toast(oculta && !eraOculta ? 'Área tirada do calendário' : !oculta && eraOculta ? 'Área de volta no calendário' : 'Colheita salva');
       render();
     } catch (x) { err.textContent = dbErrMsg(x); err.hidden = false; maybeReadOnly(x); }
     finally { btn.disabled = false; }
@@ -3923,80 +3956,109 @@ var LOGO_CLARA = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjAAAABwCAYAAAAA
     meses.forEach(paginaMes);
     var colh = dmAll.filter(function (i) { return i.kind === 'colheita'; }), outros = dmAll.filter(function (i) { return i.kind !== 'colheita'; });
 
-    /* depois dos calendários: como a data foi calculada, GM por cultivar e listas */
-    var y = null;
+    /* depois dos calendários: como a data foi calculada, em cartões por cultivar */
+    var y = null, sufF = filtro ? ' · Consultor: ' + filtro : '';
+    var LEAF_SOFT = rgb(.863, .918, .859), WARN_SOFT = rgb(.984, .922, .812);
+    function curto(n) { return clean(n).split(' ')[0] || ''; }
+    function seta(x, yy, c) {
+      L(x, yy + 2.7, x + 7, yy + 2.7, c, .8);
+      pg.drawSvgPath('M 0 0 L 2.8 2.2 L 0 4.4', { x: x + 4.4, y: yy + 4.9, borderColor: c, borderWidth: .8 });
+    }
+    function pill(txt, xr, base, fg, bg) {
+      var w = tw(txt, 7.2, B) + 10;
+      rr(xr - w, base + 8.6, w, 12, 6, bg);
+      T(txt, xr - w + 5, base + .4, 7.2, B, fg);
+      return w;
+    }
     if (colh.length) {
-      y = cab('Como a data de colheita foi calculada', periodo + (filtro ? ' · Consultor: ' + filtro : ''));
-      var bw = CW * 0.56, bx = M, bh = 128;
-      rr(bx, y, bw, bh, 6, C.soft);
-      var by = y - 20;
-      T('Data prevista de colheita = data de plantio + ciclo da cultivar', bx + 14, by, 11, B, C.ink); by -= 16;
-      T('Ciclo (dias) = GM da cultivar × 14', bx + 14, by, 11, B, C.ink); by -= 16;
-      var ex = colh.filter(function (i) { return i.gm && isISODate(i.plantio); })[0], linhas = [];
-      if (ex) linhas.push('Exemplo: ' + ex.nome + ' (' + ex.cultivar + '): GM ' + fmtGM(ex.gm) + ' × 14 = ' + ex.ciclo + ' dias. Plantio em ' + fmtDate(ex.plantio) + ' + ' + ex.ciclo + ' dias = colheita prevista em ' + fmtDate(ex.calc) + '.');
-      linhas.push('O fator de 14 dias por ponto de GM é usado para o Médio Norte de Mato Grosso. O GM de cada cultivar é o indicado pela obtentora para o MT.');
-      linhas.push('As datas são estimativas: clima, irrigação (pivô) e o momento da dessecação podem antecipar ou atrasar a colheita.');
-      linhas.forEach(function (t) { wrap(t, 8.8, R, bw - 28).forEach(function (l) { T(l, bx + 14, by, 8.8, R, C.mut); by -= 11.5; }); });
-      var gx = M + bw + 18, gw = CW - bw - 18;
-      T('GM utilizado por cultivar', gx, y - 11, 11, B, C.g);
-      var gcols = [['Cultivar', gw * .42], ['GM', gw * .16], ['Ciclo', gw * .24], ['Áreas', gw * .18]];
-      var mapa = new Map();
-      colh.forEach(function (i) { var kx = normKey(i.cultivar) + '|' + (i.gm || ''); var o = mapa.get(kx) || { cult: i.cultivar || '(sem cultivar)', g: i.gm, n: 0 }; o.n++; mapa.set(kx, o); });
-      var gl = Array.from(mapa.values()).sort(function (a, b) { return byName(String(a.cult), String(b.cult)); });
-      var gy = y - 27, cx = gx;
-      gcols.forEach(function (c) { T(c[0], cx + 4, gy, 8, B, C.mut); cx += c[1]; });
-      gy -= 5; L(gx, gy, gx + gw, gy, C.line, .8); gy -= 12;
-      gl.forEach(function (o, j) {
-        if (j % 2) pg.drawRectangle({ x: gx, y: gy - 4, width: gw, height: 14, color: C.soft });
-        cx = gx;
-        [o.cult, o.g ? fmtGM(o.g) : '—', o.g ? cicloGM(o.g) + ' dias' : '—', String(o.n)].forEach(function (v, c) { var f = c === 0 ? B : R; T(fit(v, 8.5, f, gcols[c][1] - 8), cx + 4, gy, 8.5, f, C.ink); cx += gcols[c][1]; });
-        gy -= 14;
+      y = cab('Como a data de colheita foi calculada', periodo + sufF);
+      var fh = 46;
+      rr(M, y, CW, fh, 6, C.soft);
+      T('Data prevista de colheita = data de plantio + GM da cultivar × 14 dias', M + 14, y - 19, 12, B, C.ink);
+      T(fit('Fator de 14 dias por ponto de GM (Médio Norte de MT), com o GM indicado pela obtentora para o MT. Clima, pivô e dessecação podem antecipar ou atrasar a colheita.', 8.3, R, CW - 28), M + 14, y - 35, 8.3, R, C.mut);
+      y -= fh + 22;
+      T('Áreas por cultivar', M, y, 11, B, C.g);
+      var lx2 = W - M;
+      [['other', 'Outros testes'], ['humaax', 'Humaax'], ['elysian', 'Elysian']].forEach(function (e) {
+        lx2 -= tw(e[1], 8, R); T(e[1], lx2, y + 1, 8, R, C.mut);
+        lx2 -= 9; pg.drawCircle({ x: lx2 + 3, y: y + 3.8, size: 3, color: TINT[e[0]][1] }); lx2 -= 14;
       });
-      y = Math.min(y - bh, gy) - 22;
-      var cols = [['Data', 46], ['Produtor', 170], ['Cultivar', 76], ['Teste', 74], ['GM', 30], ['Plantio', 48], ['Cálculo', 136], ['Estimativa', 64], ['Consultor', CW - 644]];
-      var cabTab = function (nm, cont) {
-        T('Colheitas de ' + nm + (cont ? ' (continuação)' : ''), M, y, 11, B, C.g); y -= 16;
-        var x0 = M; cols.forEach(function (c) { T(c[0], x0 + 4, y, 8, B, C.mut); x0 += c[1]; });
-        y -= 5; L(M, y, W - M, y, C.line, .8); y -= 12;
+      y -= 12;
+
+      var grupos = new Map();
+      colh.forEach(function (i) {
+        var k = normKey(i.cultivar) || '-';
+        var g = grupos.get(k) || { cult: clean(i.cultivar) || '(sem cultivar)', gm: i.gm, ciclo: i.ciclo, itens: [] };
+        g.itens.push(i); grupos.set(k, g);
+      });
+      var cards = Array.from(grupos.values());
+      cards.forEach(function (g) { g.itens.sort(ordCal); });
+      cards.sort(function (a, b) { return (a.itens[0].data || '9').localeCompare(b.itens[0].data || '9') || byName(a.cult, b.cult); });
+
+      var gapC = 16, colW = (CW - gapC) / 2, HH = 24, RH = 16, PB = 5, baixo = M + 24, tagW = 74, datW = 80;
+      var colY = [y, y], ajust = false, topoPag = H - M - 56;
+      var novaPag = function () { var t = cab('Como a data de colheita foi calculada (continuação)', periodo + sufF); colY = [t, t]; };
+      var cabeLinhas = function (c) { return Math.floor((colY[c] - baixo - HH - PB) / RH); };
+      var desenha = function (g, c, ini, cont) {
+        var x = M + c * (colW + gapC), top = colY[c];
+        var n = Math.min(g.itens.length - ini, cabeLinhas(c)), ch = HH + n * RH + PB;
+        rb(x, top, colW, ch, 5, C.line);
+        rr(x + .5, top - .5, colW - 1, HH, 4.5, LEAF_SOFT);
+        pg.drawRectangle({ x: x + .5, y: top - .5 - HH, width: colW - 1, height: 5, color: LEAF_SOFT });
+        var dir = g.gm ? 'GM ' + fmtGM(g.gm) + ' × 14 = ' + g.ciclo + ' dias' : 'sem GM informado';
+        T(dir, x + colW - 10 - tw(dir, 9, B), top - 15.5, 9, B, g.gm ? C.g : C.warn);
+        T(fit(g.cult + (cont ? ' (continuação)' : ''), 10, B, colW - 34 - tw(dir, 9, B)), x + 10, top - 15.5, 10, B, C.ink);
+        for (var j = 0; j < n; j++) {
+          var i = g.itens[ini + j], ry = top - HH - j * RH, base = ry - 11.2;
+          if (j) L(x + 8, ry, x + colW - 8, ry, C.line, .5);
+          pg.drawCircle({ x: x + 13, y: base + 3, size: 3, color: TINT[tipoKey(i.teste)][1] });
+          var nomeMax = colW - 22 - datW - tagW - 6;
+          var nm = fit(i.nome, 8.6, B, nomeMax);
+          T(nm, x + 21, base, 8.6, B, i.feito ? C.mut : C.ink);
+          var sub = !filtro && i.consultor ? '  ' + curto(i.consultor) : '';
+          var sobra = nomeMax - tw(nm, 8.6, B);
+          if (sub && sobra > 24) T(fit(sub, 7.8, R, sobra), x + 21 + tw(nm, 8.6, B), base, 7.8, R, C.mut);
+          var xd = x + colW - 10 - tagW, p = fmtDateShort(i.plantio) || '—', cd = fmtDateShort(i.data) + (i.ajustada ? '*' : '');
+          var wp = tw(p, 8.2, R), wc = tw(cd, 8.8, B), x0 = xd - (wp + 15 + wc);
+          T(p, x0, base, 8.2, R, C.mut); seta(x0 + wp + 4, base, C.mut); T(cd, x0 + wp + 15, base, 8.8, B, C.ink);
+          if (i.ajustada) ajust = true;
+          if (i.feito) pill('colhida', x + colW - 10, base, C.mut, C.soft);
+          else if (!i.est && !i.enc) pill('sem estimativa', x + colW - 10, base, C.warn, WARN_SOFT);
+        }
+        colY[c] = top - ch - 12;
+        return ini + n;
       };
-      var ajust = false, prim = true;
-      meses.forEach(function (o) {
-        var nm = nomeDe(o), lista = o.dm.filter(function (i) { return i.kind === 'colheita'; });
-        if (!lista.length) return;
-        if (!prim) y -= 14;
-        prim = false;
-        if (y < M + 80) y = cab('Colheitas previstas – ' + periodo, filtro ? 'Consultor: ' + filtro : '');
-        cabTab(nm, false);
-        lista.forEach(function (i, j) {
-          if (y < M + 28) { y = cab('Colheitas de ' + nm + ' (continuação)', ''); cabTab(nm, true); }
-          if (j % 2) pg.drawRectangle({ x: M, y: y - 4.5, width: CW, height: 15, color: C.soft });
-          var dif = i.ajustada; if (dif) ajust = true;
-          var calc = i.gm && isISODate(i.plantio) ? fmtDateShort(i.plantio) + ' + ' + i.ciclo + ' dias = ' + fmtDateShort(i.calc) + (dif ? ' *' : '') : 'sem GM ou plantio';
-          var v = [fmtDateShort(i.data), i.nome + (i.feito ? ' (colhida)' : ''), i.cultivar, i.teste, i.gm ? fmtGM(i.gm) : '—', fmtDateShort(i.plantio) || '—', calc, i.est ? 'Feita' : 'Falta', i.consultor];
-          var x0 = M;
-          v.forEach(function (t, c) { var f = c <= 1 ? B : R; T(fit(t, 8.5, f, cols[c][1] - 8), x0 + 4, y, 8.5, f, c === 7 && !i.est ? C.warn : C.ink); x0 += cols[c][1]; });
-          y -= 15;
-        });
+      cards.forEach(function (g) {
+        var c = colY[0] >= colY[1] ? 0 : 1;
+        if (cabeLinhas(c) < g.itens.length && g.itens.length <= Math.floor((topoPag - baixo - HH - PB) / RH)) { novaPag(); c = 0; }
+        var ini = 0, cont = false;
+        while (ini < g.itens.length) {
+          if (cabeLinhas(c) < 1) { if (c === 0 && cabeLinhas(1) >= 1) c = 1; else { novaPag(); c = 0; } }
+          ini = desenha(g, c, ini, cont); cont = true;
+          if (ini < g.itens.length) c = c === 0 ? 1 : 0;
+        }
       });
-      if (ajust) { y -= 6; if (y < 28) y = cab('Colheitas previstas (continuação)', ''); T('* Data prevista ajustada no calendário; difere da data calculada pelo GM.', M, y, 8, R, C.mut); }
+      y = Math.min(colY[0], colY[1]) + 4;
+      if (ajust) { if (y < baixo) { novaPag(); y = colY[0]; } T('* Data ajustada à mão no calendário (difere da calculada pelo GM).', M, y, 8, R, C.mut); y -= 16; }
     }
     if (outros.length) {
-      var oc = [['Data', 52], ['Tipo', 74], ['Descrição', 236], ['Área / produtor', 196], ['Consultor', CW - 52 - 74 - 236 - 196 - 82], ['Situação', 82]];
-      var cabO = function (cont) {
-        T('Avaliações e lembretes de ' + periodo + (cont ? ' (continuação)' : ''), M, y, 11, B, C.g); y -= 16;
-        var x0 = M; oc.forEach(function (c) { T(c[0], x0 + 4, y, 8, B, C.mut); x0 += c[1]; });
-        y -= 5; L(M, y, W - M, y, C.line, .8); y -= 12;
-      };
-      if (y === null || y < M + 80) y = cab(colh.length ? 'Avaliações e lembretes' : 'Avaliações e lembretes – ' + periodo, colh.length ? periodo + (filtro ? ' · Consultor: ' + filtro : '') : (filtro ? 'Consultor: ' + filtro : ''));
-      else y -= 22;
-      cabO(false);
+      var RH2 = 18;
+      if (y === null || y - 14 - RH2 * Math.min(outros.length, 2) < M + 22) y = cab('Avaliações e lembretes' + (colh.length ? '' : ' – ' + periodo), (colh.length ? periodo : '') + sufF);
+      else { y -= 6; T('Avaliações e lembretes', M, y, 11, B, C.g); y -= 8; }
       outros.forEach(function (i, j) {
-        if (y < M + 28) { y = cab('Avaliações e lembretes (continuação)', ''); cabO(true); }
-        if (j % 2) pg.drawRectangle({ x: M, y: y - 4.5, width: CW, height: 15, color: C.soft });
-        var v = [fmtDateShort(i.data), i.kind === 'avaliacao' ? 'Avaliação' : 'Lembrete', i.nome, i.area || '—', i.consultor, i.feito ? 'Concluído' : 'Pendente'];
-        var x0 = M;
-        v.forEach(function (t, c) { var f = c === 0 || c === 2 ? B : R; T(fit(t, 8.5, f, oc[c][1] - 8), x0 + 4, y, 8.5, f, C.ink); x0 += oc[c][1]; });
-        y -= 15;
+        if (y - RH2 < M + 22) { y = cab('Avaliações e lembretes (continuação)', ''); j = 0; }
+        var base = y - 12.5;
+        if (j) L(M, y, W - M, y, C.line, .5);
+        T(fmtDateShort(i.data), M + 2, base, 8.8, B, C.ink);
+        T(diaSemana(i.data), M + 33, base, 8, R, C.mut);
+        rb(M + 60, base + 8.4, 9, 9, 2, i.kind === 'avaliacao' ? C.g : C.mut);
+        var x1 = M + 76, desc = fit(i.nome || (i.kind === 'avaliacao' ? 'Avaliação' : 'Lembrete'), 8.8, B, 320);
+        T(desc, x1, base, 8.8, B, i.feito ? C.mut : C.ink);
+        var dx = x1 + tw(desc, 8.8, B) + 10;
+        var sub = [i.kind === 'avaliacao' ? 'Avaliação' : 'Lembrete', i.area, !filtro && i.consultor ? curto(i.consultor) : ''].filter(Boolean).join(' · ');
+        T(fit(sub, 8, R, W - M - 84 - dx), dx, base, 8, R, C.mut);
+        if (i.feito) pill('concluído', W - M - 2, base, C.mut, C.soft);
+        y -= RH2;
       });
     }
     var hoje = fmtDate(todayISO()), ps = doc.getPages();
